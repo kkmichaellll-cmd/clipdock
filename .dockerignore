@@ -1,0 +1,8 @@
+node_modules
+dist
+.git
+.env*
+*.log
+*.pem
+*.mp4
+.venv

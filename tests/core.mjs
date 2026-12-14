@@ -1,0 +1,81 @@
+import { parse, clean, uniqueNames } from '../lib/clips.ts'
+import { archive, crc32 } from '../lib/files.ts'
+import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+const first = 'https://x.com/name/status/320394858481'
+const data = parse(
+  'Introducing \uE0001\uE001\n[Opening clip](https://vt.tiktok.com/abc123/) ' +
+    first +
+    '?s=46\nhttps://example.org/article, (https://example.com/ocean.mp4).',
+  new Map([['1', { label: 'Opening clip', url: first }]]),
+)
+assert.equal(data.entries.length, 3)
+assert.equal(data.dupes, 1)
+assert.equal(data.other, 1)
+const labels = uniqueNames(data.entries.map((a) => a.label || a.base))
+assert.deepEqual(labels, ['Opening clip', 'Opening clip (2)', 'ocean'])
+assert.equal(clean('A: shot / 3?* .mp4'), 'A shot 3')
+assert.equal(clean('CON'), '_CON')
+assert.deepEqual(uniqueNames(['Èkó', 'èkó', 'Êkó']), ['Èkó', 'èkó (2)', 'Êkó'])
+assert.equal(parse('nothing').entries.length, 0)
+assert.equal(parse('http://127.0.0.1/test.mp4').entries.length, 0)
+const files = [...labels, 'Été in Lagos'].map((name) => {
+  const bytes = new TextEncoder().encode('data for ' + name)
+  return { blob: new Blob([bytes]), name: name + '.mp4', crc: (crc32(bytes) ^ -1) >>> 0 }
+})
+const zip = archive(files)
+assert.equal(crc32(new TextEncoder().encode('123456789')) ^ -1, 0xcbf43926 | 0)
+if (process.argv[2]) writeFileSync(process.argv[2], new Uint8Array(await zip.arrayBuffer()))
+console.log('Naming, URL detection, deduplication and ZIP checks passed.')
+
+const { youtubeID, facebookLink, youtubeFile, facebookFile } = await import('../lib/platforms.ts')
+const id = 'Aa1234567_-'
+const forms = [
+  'https://www.youtube.com/watch?v=' + id + '&list=99',
+  'https://youtu.be/' + id + '?si=hello',
+  'https://m.youtube.com/shorts/' + id,
+  'https://youtube.com/embed/' + id,
+  'https://www.youtube-nocookie.com/embed/' + id,
+]
+for (const link of forms) assert.equal(youtubeID(new URL(link)), id)
+assert.equal(parse(forms.join(' ')).entries.length, 1)
+assert.equal(youtubeID(new URL('https://youtube.com/playlist?list=abc')), null)
+assert.equal(youtubeID(new URL('https://youtube.com.example.net/watch?v=' + id)), null)
+assert.equal(
+  facebookLink(new URL('https://m.facebook.com/reel/12345678/?mibextid=hi')),
+  'https://www.facebook.com/reel/12345678',
+)
+assert.equal(facebookLink(new URL('https://fb.watch/abcde/?foo=bar')), 'https://fb.watch/abcde/')
+assert.equal(
+  facebookLink(new URL('https://www.facebook.com/share/v/AFSD5432/?p=foo')),
+  'https://www.facebook.com/share/v/AFSD5432/',
+)
+assert.equal(
+  facebookLink(new URL('https://www.facebook.com/watch/?v=12345678&fbclid=32')),
+  'https://www.facebook.com/watch/?v=12345678',
+)
+assert.equal(facebookLink(new URL('https://facebook.com.invalid/reel/12345678')), null)
+assert.equal(facebookLink(new URL('https://facebook.com/login.php')), null)
+const fb = JSON.stringify({
+  sd_src: 'https://video.fbcdn.net/a.mp4',
+  hd_src: 'https://video.fbcdn.net/b.mp4',
+})
+assert.equal(facebookFile(fb), 'https://video.fbcdn.net/b.mp4')
+const format = {
+  mimeType: 'video/mp4',
+  audioQuality: 'AUDIO_QUALITY_MEDIUM',
+  url: 'https://rr.googlevideo.com/videoplayback?dummy=1',
+}
+const yt = (status, form) =>
+  'var ytInitialPlayerResponse = ' +
+  JSON.stringify({
+    playabilityStatus: { status },
+    videoDetails: { videoId: id },
+    streamingData: { formats: [form] },
+  }) +
+  ';'
+assert.equal(youtubeFile(yt('OK', format), id), format.url)
+assert.equal(youtubeFile(yt('LOGIN_REQUIRED', format), id), null)
+assert.equal(youtubeFile(yt('OK', { ...format, signatureCipher: 'protected' }), id), null)
+assert.equal(youtubeFile(yt('OK', { ...format, url: 'https://example.org/not-a-video' }), id), null)
+console.log('Facebook and YouTube link parsing and media checks passed.')

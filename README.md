@@ -1,0 +1,68 @@
+# ClipDock
+
+A personal, mobile-friendly video downloader. Paste a link, a formatted script, or Markdown links. Review the proposed filenames and save one clip or a ZIP. The website and media server run together.
+
+## Publish from GitHub
+
+1. Extract the ZIP. Upload the **contents** of the extracted folder to a private GitHub repository. The root should show `Dockerfile`, `package.json`, `index.html`, `app`, and `server`.
+2. In [Railway](https://railway.com/), create a project from your GitHub repository. The included Dockerfile builds the website and installs Node.js, Python, yt-dlp, and FFmpeg. A Docker host with HTTPS and enough temporary storage also works. Standard GitHub Pages and static-only hosting cannot run the media server.
+3. In service variables, create `CLIPDOCK_PASSWORD`. Generate a unique password with at least 16 printable ASCII characters and no spaces. Store it only in the hosting provider's settings. An initial deployment without this variable will stop until you set it and deploy again.
+4. Deploy and generate an HTTPS domain in the service's networking settings. If asked for a target port, use the port reported in the startup log. The default is 3000. Hosting, build time and traffic may incur charges.
+5. Open the HTTPS URL on your phone or PC. Use the username **kenny** and the password you set. Use a private browser window on shared devices because browsers may retain the login. The GitHub version has its own login independent of ChatGPT.
+6. Click **Try example** and then **Download all** to check the interface and ZIP. That example uses two direct public MP4s. Separately check a short public video you have permission to download on each platform you need.
+
+See [Railway Dockerfiles](https://docs.railway.com/builds/dockerfiles) and [Railway networking](https://docs.railway.com/networking/public-networking).
+
+## Working with scripts
+
+Use regular paste to preserve hyperlinks. For example, if the words **Opening shot** contain a link, the proposed filename will be **Opening shot.mp4**. Duplicate names are numbered, and filename characters unavailable on Windows are cleaned. Paste plain Markdown in the form `[Opening shot](https://example.org/video.mp4)` if the source editor removes the hyperlink. A bare URL gets an editable default name.
+
+Keep the browser tab open while preparing files. A batch can hold up to 450 MB. On iPhone, look under Files → Downloads. Tap the ZIP to extract. If the browser does not start a download automatically, tap the Save button. In a partially successful batch, saved files remain available while you retry failures.
+
+## Platform limits
+
+- Facebook public videos, watch links, Reels and share links are handled by the media server. If a share link fails, try the full video permalink. A silent original will remain silent.
+- YouTube watch links, Shorts, embeds and youtu.be links are normalized to a single video. The server uses yt-dlp, Node.js and FFmpeg, preferring H.264 video up to 1080p and M4A audio. Separate tracks are merged into an MP4. Playback and download availability can differ.
+- Some cloud networks receive a YouTube 403 or a sign-in prompt even for public videos. Live testing during packaging succeeded for a Facebook video and a Reel. YouTube denied media transfer on the test network, so successful YouTube delivery remains unverified. Check on your deployment. ClipDock does not request account cookies, bypass access controls or download protected streams.
+- X and TikTok retain their existing optional browser fallbacks. Settings lets you disable TikWM for TikTok and FxTwitter for X. Instagram, Pinterest, Reddit, Vimeo and direct video support depends on accessible source files. Reddit may return silent video.
+- Only download media you own or have permission to save under the source platform's rules.
+
+## Personal data and storage
+
+The browser parses your script. It sends selected video URLs for processing and builds the finished ZIP locally. Local history stores up to 50 names and links in that browser. You can clear it in History. Facebook and YouTube downloads use a fresh temporary folder on the server which is removed after each request. Allow enough space for separate tracks and the merged output. Avoid links with personal credentials. The application permits two simultaneous server jobs and gives each job eight minutes. Your hosting provider may apply shorter timeouts.
+
+## Optional local checks
+
+If Docker is installed, create a local file named `.env` containing `CLIPDOCK_PASSWORD=` followed by your unique password. Never commit this file. Then run the following command in the project folder.
+
+```sh
+docker compose up --build
+```
+
+Open [http://127.0.0.1:3000](http://127.0.0.1:3000) on the same computer. Use the hosted version for access from your phone.
+
+For a manual installation, use Node.js 24 LTS, Python 3.11 or newer, and FFmpeg with ffprobe. Install requirements.txt in a virtual environment and activate it. Ensure yt-dlp, node, ffmpeg and ffprobe are on PATH. Set CLIPDOCK_PASSWORD in the shell and run the following commands.
+
+```sh
+npm ci
+npm run build
+npm test
+npm start
+```
+
+To check a real source on a running deployment, paste a link in the UI. If a terminal is available inside your deployment, the following optional test starts an isolated copy of the API on a temporary local port. Replace the placeholder with an authorized URL. It validates the resulting MP4 and discards it.
+
+```sh
+node server/check-live.mjs "YOUR_PUBLIC_VIDEO_URL"
+```
+
+The Docker build installs a current stable yt-dlp release and matching JavaScript components. If a platform changes, rebuild without the Docker layer cache to get updates. Check the [yt-dlp project](https://github.com/yt-dlp/yt-dlp) and [JavaScript runtime guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS) for compatibility.
+
+## Project files
+
+- `app/page.tsx`, `app/art.tsx` and `app/globals.css` provide the interface.
+- `lib/clips.ts`, `lib/platforms.ts` and `lib/files.ts` handle links, filenames, downloads and ZIPs.
+- `server/index.mjs` handles authentication, the static site and API requests.
+- `server/media.mjs` prepares public Facebook and YouTube videos and verifies the file with ffprobe.
+- `app/api/video/route.ts` handles public media URLs and additional platforms.
+- `public/OFL.txt` contains the license for the included DM Sans font.
