@@ -1,12 +1,12 @@
 import { youtubeID, facebookLink, facebookFile, youtubeFile } from '../../../lib/platforms.ts'
-import { httpLink, kind, matches, cdns, families } from '../../../lib/clips.ts'
+import { tikTokFile, httpLink, kind, matches, cdns, families } from '../../../lib/clips.ts'
 
 const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }
 class Notice extends Error {}
 const unavailable = 'No public video file found. Check the post or try a direct video link.'
 const failure = (message: string, status = 422) => Response.json({ message }, { status, headers })
 
-async function get(url: string, domains: string[], timeout = 21000) {
+async function get(url: string, domains: string[], timeout = 21000, returnMediaStatus = false) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeout)
   try {
@@ -20,6 +20,7 @@ async function get(url: string, domains: string[], timeout = 21000) {
         headers: { Accept: '*/*' },
       })
       if (r.ok) return r
+      if (returnMediaStatus && r.status >= 400) return r
       await r.body?.cancel()
       const location = r.headers.get('location')
       if (r.status >= 300 && r.status < 400 && location) {
@@ -106,7 +107,12 @@ async function resolvePost(u: URL, platform: string, thirdParty: boolean) {
     const result = await data('https://www.tikwm.com/api/?url=' + encodeURIComponent(post), 'www.tikwm.com')
     if (result.code !== 0 || result.data?.images?.length)
       throw new Notice('TikTok video unavailable. Retry shortly or use the full post link.')
-    return result.data?.wmplay || result.data?.play
+    try {
+      return await tikTokFile(result.data, url => get(url, cdns, 24000, true))
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AccessDenied') return failure(err.message, 403)
+      throw new Notice('TikTok returned no usable video. Retry to refresh the file links.')
+    }
   }
   if (platform === 'Vimeo') {
     const id = path.match(/\/(\d{5,})(?:\/|$)/)?.[1]
@@ -187,12 +193,14 @@ export async function POST(req: Request) {
     if (!u || u.protocol !== 'https:') return failure('Use a secure HTTPS link.')
     const platform = kind(u)
     const file = await resolvePost(u, platform, thirdParty === true)
-    if (!file || typeof file !== 'string') return failure(unavailable)
-    const r = await get(
+    if (file instanceof Response && !file.ok) return file
+    if (!(file instanceof Response) && (!file || typeof file !== 'string')) return failure(unavailable)
+    const r = file instanceof Response ? file : await get(
       file,
       platform === 'YouTube' ? ['googlevideo.com'] : platform === 'Facebook' ? ['fbcdn.net'] : cdns,
       35000,
     )
+    if (!r.ok) return failure('The video host refused the request.', r.status)
     const mime = r.headers.get('content-type')?.split(';')[0].toLowerCase() || ''
     if (
       !r.body ||

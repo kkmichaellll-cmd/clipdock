@@ -79,3 +79,20 @@ assert.equal(youtubeFile(yt('LOGIN_REQUIRED', format), id), null)
 assert.equal(youtubeFile(yt('OK', { ...format, signatureCipher: 'protected' }), id), null)
 assert.equal(youtubeFile(yt('OK', { ...format, url: 'https://example.org/not-a-video' }), id), null)
 console.log('Facebook and YouTube link parsing and media checks passed.')
+
+const {tikTokFile}=await import('../lib/clips.ts')
+const wmplay='https://v16m.tiktokcdn-us.com/a.mp4', play='https://v16m.tiktokcdn-us.com/b.mp4'
+const requested=[]
+const videos=async url=>{
+  requested.push(url)
+  return url===wmplay ? new Response('missing',{status:404}):new Response(new Uint8Array(64),{headers:{'Content-Type':'video/mp4'}})
+}
+assert.ok((await tikTokFile({wmplay,play},videos)).ok)
+assert.deepEqual(requested,[wmplay,play])
+requested.length=0
+assert.ok((await tikTokFile({wmplay,play,wm_size:0},videos)).ok)
+assert.deepEqual(requested,[play])
+await assert.rejects(tikTokFile({wmplay,play},async()=>new Response('',{status:403})),/denied/)
+await assert.rejects(tikTokFile({play:'https://evil.example/a.mp4'},videos),/No usable/)
+assert.equal(parse('https://vt.tiktok.com/ABC/ https://vt.tiktok.com/DEF/ https://vt.tiktok.com/ABC/').dupes,1)
+console.log('TikTok missing file, empty variant, host validation and duplicate checks passed.')

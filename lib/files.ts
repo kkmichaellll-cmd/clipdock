@@ -1,4 +1,4 @@
-import { matches, cdns, type Item } from './clips.ts'
+import { tikTokFile, matches, cdns, type Item } from './clips.ts'
 export type Media = { name: string; blob: Blob; crc: number }
 const table = new Uint32Array(256)
 for (let i = 0; i < 256; i++) {
@@ -49,7 +49,7 @@ export async function retrieve(
     // Some publishers support direct cross-origin delivery to the visitor.
     try {
       let source = ''
-      if (item.platform === 'TikTok' && thirdParty) {
+      if (item.platform === 'TikTok' && thirdParty && ![401,403,429].includes(r?.status || 0)) {
         report('Checking TikTok…')
         error = 'Couldn’t reach TikWM. Retry in a minute or use a direct video link.'
         const result: any = await (
@@ -57,10 +57,12 @@ export async function retrieve(
         ).json()
         if (result.data?.images?.length) error = 'This TikTok is a photo post. Use a video link.'
         else {
-          source = result.data?.wmplay || result.data?.play
-          error = source
-            ? 'The TikTok video host did not return a file. Retry or use the original post.'
-            : 'TikWM couldn’t find the video. Try a full post link or retry in a minute.'
+          report('Fetching TikTok video…')
+          try {
+            r = await tikTokFile(result.data, browser, signal)
+          } catch (err) {
+            if (err instanceof Error) error = err.message
+          }
         }
       } else if (item.platform === 'X' && allowFx) {
         report('Checking X…')

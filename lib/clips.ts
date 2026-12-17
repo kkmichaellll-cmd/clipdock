@@ -219,3 +219,40 @@ export function scan(editor: HTMLElement) {
     .join('')
   return parse(text, links)
 }
+
+// A populated TikWM field can point to a missing rendition (HTTP 404).
+// Keep the original preference unless TikWM reports that file as empty.
+export async function tikTokFile(
+  info: {wmplay?: string; play?: string; wm_size?: number},
+  request: (url: string) => Promise<Response>,
+  signal?: AbortSignal,
+) {
+  const list = info?.wm_size === 0 ? [info.play, info.wmplay] : [info?.wmplay, info?.play]
+  let reason = 'No usable TikTok video file was found. Try the full post link.'
+  for (const raw of new Set(list)) {
+    signal?.throwIfAborted()
+    const url = typeof raw === 'string' && httpLink(raw)
+    if (!url || url.protocol !== 'https:' || !matches(url.hostname, cdns)) continue
+    let response: Response
+    try {
+      response = await request(url.href)
+    } catch (err) {
+      signal?.throwIfAborted()
+      if (err instanceof Error && err.name === 'AccessDenied') throw err
+      reason = 'Could not reach the TikTok file. Retry in a minute.'
+      continue
+    }
+    const type = response.headers.get('content-type') || ''
+    const size = response.headers.get('content-length')
+    if (response.ok && response.body && (!size || Number(size) > 16) &&
+        /^(video\/(mp4|webm|quicktime|ogg|x-m4v)|application\/octet-stream)(;|$)/i.test(type)) return response
+    await response.body?.cancel().catch(() => {})
+    if ([401,403,429].includes(response.status)) {
+      const e = new Error(response.status === 429 ? 'TikTok is busy. Wait a minute and retry.' : 'TikTok denied access to the video.')
+      e.name = 'AccessDenied'
+      throw e
+    }
+    reason = 'TikTok returned no usable video. Retry to refresh the file links.'
+  }
+  throw new Error(reason)
+}
