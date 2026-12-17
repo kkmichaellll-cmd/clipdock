@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { scan, fromHTML, uniqueNames, clean, type Item } from '../lib/clips'
 import { archive, retrieve, save, type Media } from '../lib/files'
+import { Prepared,isPhone } from './Prepared'
 import { Artwork, Brand } from './art'
 type Result = { progress?: string; error?: string; file?: Media }
 type RecordItem = { url: string; name: string; platform: string; time: number }
@@ -68,7 +69,7 @@ export default function Page() {
     [notice, setNotice] = useState('')
   const [log, setLog] = useState<RecordItem[]>([])
   const [feedback, setFeedback] = useState('')
-  const [bundle, setBundle] = useState<{ name: string; blob: Blob } | null>(null)
+  const [bundle, setBundle] = useState<Media[] | null>(null)
   const abort = useRef<AbortController | null>(null)
   const timer = useRef<number>(0)
   useEffect(() => {
@@ -203,7 +204,7 @@ export default function Page() {
     let recent = log
     const starting = { ...results }
     for (const item of queue) starting[item.url] = { progress: 'Waiting' }
-    setResults(starting)
+    setResults({ ...starting })
     const update = (url: string, v: Result) => setResults((r) => ({ ...r, [url]: v }))
     let left = 450 * 1024 * 1024
     let lastTik = 0
@@ -231,6 +232,7 @@ export default function Page() {
           fx,
         )
         left -= file.blob.size
+        starting[url]={file}
         batch.push(file)
         update(url, { file })
         recent = [
@@ -248,21 +250,16 @@ export default function Page() {
     }
     setBusy(false)
     const stopped = controller.signal.aborted
-    if (batch.length) {
-      const result =
-        batch.length > 1 ? { name: 'ClipDock-' + Date.now() + '.zip', blob: archive(batch) } : batch[0]
-      setBundle(result)
-      if (!stopped) save(result.blob, result.name)
+    const ready = items.flatMap(x=>starting[x.url]?.file ? [starting[x.url].file!] : [])
+    if (ready.length) setBundle(ready)
+    setNotice((stopped?'Stopped. ':'')+ready.length+' of '+items.length+' ready.'+
+      (ready.length<items.length?' Check the remaining links below.':''))
+    if (!stopped && batch.length && !isPhone()) {
+      try {
+        if (ready.length===1) save(ready[0].blob,ready[0].name)
+        else if(ready.reduce((n,f)=>n+f.blob.size,0)<=450*1048576) save(archive(ready),'ClipDock-'+Date.now()+'.zip')
+      } catch {flash('Use the save options below.')}
     }
-    setNotice(
-      (stopped ? 'Stopped. ' : '') +
-        batch.length +
-        ' of ' +
-        queue.length +
-        ' ready' +
-        (batch.length > 1 ? ' in one ZIP.' : '.') +
-        (!stopped && batch.length < queue.length ? ' Check the links below.' : ''),
-    )
   }
   const waiting = items.filter((x) => !results[x.url]?.file)
   const failed = items.filter((x) => results[x.url]?.error)
@@ -406,16 +403,8 @@ export default function Page() {
                   Stop downloads
                 </button>
               ) : finished ? (
-                <button
-                  className="primary"
-                  onClick={() => {
-                    if (total > 1)
-                      save(archive(items.map((x) => results[x.url].file!)), 'ClipDock-' + Date.now() + '.zip')
-                    else save(finished.blob, finished.name)
-                  }}
-                >
-                  <Download />
-                  {total > 1 ? 'Save ZIP again' : 'Save again'}
+                <button className="primary" onClick={()=>document.getElementById('prepared-files')?.scrollIntoView({block:'center'})}>
+                  <FileArchive />Save options
                 </button>
               ) : (
                 <button className="primary" onClick={() => run(waiting)}>
@@ -461,14 +450,9 @@ export default function Page() {
           {notice && (
             <div className="banner" role="status">
               <span>{notice}</span>
-              {bundle && (
-                <button onClick={() => save(bundle.blob, bundle.name)}>
-                  {bundle.name.endsWith('.zip') ? <FileArchive /> : <Download />}Save{' '}
-                  {bundle.name.endsWith('.zip') ? 'ZIP' : 'file'}
-                </button>
-              )}
             </div>
           )}
+          {bundle && <div id="prepared-files"><Prepared files={bundle}/></div>}
           {!total ? (
             <div className="empty">
               <div className="videoIcon">
@@ -666,9 +650,9 @@ export default function Page() {
               </p>
               <h3>Save your clips</h3>
               <p>
-                Choose Download all to save multiple videos as one ZIP, up to 450 MB per batch. Keep this tab
-                open. If the download doesn’t start, tap Save file or Save ZIP. On iPhone, look in Files →
-                Downloads and tap the ZIP to unpack it.
+                Choose Download all, then use the save links below the queue heading. Phones split batches into
+                smaller groups of up to 64 MB or 16 clips. Larger single videos stay intact. On iPhone, tap
+                the ZIP in Files to unpack it. Keep the page open until your files are saved.
               </p>
             </>
           )}

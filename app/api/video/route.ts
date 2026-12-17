@@ -188,11 +188,25 @@ export async function POST(req: Request) {
   )
     return failure('Use the ClipDock page to download.', 403)
   try {
-    const { url, thirdParty } = (await req.json()) as { url: string; thirdParty?: boolean }
+    const { url, thirdParty, refresh } = (await req.json()) as { url: string; thirdParty?: boolean; refresh?: boolean }
     const u = typeof url === 'string' ? httpLink(url) : null
     if (!u || u.protocol !== 'https:') return failure('Use a secure HTTPS link.')
     const platform = kind(u)
-    const file = await resolvePost(u, platform, thirdParty === true)
+    let post=u
+    if(platform==='TikTok' && thirdParty===true && refresh===true &&
+       (['vt.tiktok.com','vm.tiktok.com'].includes(u.hostname)||u.pathname.startsWith('/t/'))){
+      try {
+        const redirect=await fetch(u.origin+u.pathname,{redirect:'manual',signal:AbortSignal.timeout(8000)})
+        const location=redirect.headers.get('location')
+        await redirect.body?.cancel()
+        if(location && redirect.status>=300 && redirect.status<400){
+          const next=httpLink(new URL(location,u).href)
+          if(next?.protocol==='https:' && matches(next.hostname,families.TikTok) && /^\/@[^/]+\/video\/\d+/.test(next.pathname))
+            post=new URL(next.origin+next.pathname)
+        }
+      } catch { /* Refresh the short URL if it did not expand. */ }
+    }
+    const file = await resolvePost(post, platform, thirdParty === true)
     if (file instanceof Response && !file.ok) return file
     if (!(file instanceof Response) && (!file || typeof file !== 'string')) return failure(unavailable)
     const r = file instanceof Response ? file : await get(

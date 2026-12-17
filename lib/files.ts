@@ -10,7 +10,21 @@ export function crc32(data: Uint8Array, crc = -1) {
   for (let i = 0; i < data.length; i++) crc = (crc >>> 8) ^ table[(crc ^ data[i]) & 255]
   return crc
 }
-export async function retrieve(
+class Denied extends Error {}
+export async function retrieve(item:Item,name:string,thirdParty:boolean,signal:AbortSignal,report:(s:string)=>void,limit:number,allowFx=true):Promise<Media>{
+  try {
+    return await attempt(item,name,thirdParty,signal,report,limit,allowFx)
+  } catch(err) {
+    if (signal.aborted || item.platform!=='TikTok' || !thirdParty || err instanceof Denied ||
+        /limit|photo post|sign.in|login|denied|busy|refused|private|verification/i.test(String(err))) throw err
+    report('Refreshing TikTok link…')
+    await new Promise(done=>setTimeout(done,2200))
+    signal.throwIfAborted()
+    return attempt(item,name,thirdParty,signal,report,limit,allowFx,true)
+  }
+}
+
+async function attempt(
   item: Item,
   name: string,
   thirdParty: boolean,
@@ -18,10 +32,11 @@ export async function retrieve(
   report: (s: string) => void,
   limit: number,
   allowFx = true,
+  refresh = false,
 ): Promise<Media> {
   const u = new URL(item.url)
   if (u.protocol !== 'https:') throw Error('Use a secure HTTPS link.')
-  const browser = (url: string) => fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal })
+  const browser = (url: string) => fetch(url, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal })
   let r: Response | undefined
   if (item.platform === 'Video') {
     try {
@@ -35,11 +50,12 @@ export async function retrieve(
       r = await fetch('/api/video', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: item.url, thirdParty }),
+        body: JSON.stringify({ url: item.url, thirdParty, refresh }),
         signal,
       })
     } catch {}
   }
+  if (r?.status===401) throw Error('Your ClipDock login expired. Save the ready clips before signing in again.')
   let error = 'Couldn’t reach this video. Try again.'
   if (!r?.ok && !signal.aborted) {
     if (r)
@@ -80,7 +96,10 @@ export async function retrieve(
       }
     } catch {}
   }
-  if (!r?.ok || !r.body) throw Error(error)
+  if (!r?.ok || !r.body) {
+    if (r && [403,429].includes(r.status)) throw new Denied(error)
+    throw Error(error)
+  }
   const size = Number(r.headers.get('content-length') || 0)
   const reader = r.body.getReader()
   let total = 0,
@@ -173,3 +192,19 @@ export function save(blob: Blob, name: string) {
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 120000)
 }
+
+export function splitFiles(files: Media[], mobile: boolean) {
+  const groups: Media[][] = []
+  let size = 0
+  const cap = (mobile ? 64 : 450) * 1024 * 1024
+  for (const f of files) {
+    if (!groups.length || size + f.blob.size > cap || (mobile && groups.at(-1)!.length >= 16)) {
+      groups.push([])
+      size = 0
+    }
+    groups.at(-1)!.push(f)
+    size += f.blob.size
+  }
+  return groups
+}
+

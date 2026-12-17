@@ -96,3 +96,24 @@ await assert.rejects(tikTokFile({wmplay,play},async()=>new Response('',{status:4
 await assert.rejects(tikTokFile({play:'https://evil.example/a.mp4'},videos),/No usable/)
 assert.equal(parse('https://vt.tiktok.com/ABC/ https://vt.tiktok.com/DEF/ https://vt.tiktok.com/ABC/').dupes,1)
 console.log('TikTok missing file, empty variant, host validation and duplicate checks passed.')
+
+const {retrieve,splitFiles}=await import('../lib/files.ts')
+const originalFetch=globalThis.fetch
+const requests=[]
+try {
+  globalThis.fetch=async (url,options)=>{
+    if(url!=='/api/video') throw new Error('Network offline')
+    requests.push(JSON.parse(options.body))
+    if(requests.length===1)return new Response('Unavailable',{status:502})
+    return new Response('0000ftypisom0000000000000000',{headers:{'content-type':'video/mp4'}})
+  }
+  const item={platform:'TikTok',url:'https://vt.tiktok.com/ABC/'}
+  const media=await retrieve(item,'Opening clip',true,new AbortController().signal,()=>{},1024)
+  assert.equal(media.name,'Opening clip.mp4')
+  assert.deepEqual(requests.map(x=>x.refresh),[false,true])
+  assert.deepEqual(splitFiles(Array(17).fill(media),true).map(g=>g.length),[16,1])
+  const big={blob:{size:33*1048576}}
+  assert.equal(splitFiles([big,big],true).length,2)
+  assert.equal(splitFiles([big,big],false).length,1)
+  console.log('TikTok retry, filename and mobile archive splitting passed.')
+} finally { globalThis.fetch=originalFetch }
