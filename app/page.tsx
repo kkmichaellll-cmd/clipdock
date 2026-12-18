@@ -1,6 +1,7 @@
 'use client'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import {
+  Clock3,
   Download,
   History,
   CircleHelp,
@@ -22,7 +23,8 @@ import { scan, fromHTML, uniqueNames, clean, type Item } from '../lib/clips'
 import { archive, retrieve, save, type Media } from '../lib/files'
 import { Prepared,isPhone } from './Prepared'
 import { Artwork, Brand } from './art'
-type Result = { progress?: string; error?: string; file?: Media }
+import { summarize, measure } from "../lib/duration"
+type Result = { seconds?:number; progress?: string; error?: string; file?: Media }
 type RecordItem = { id?:string; range?:string; url: string; name: string; platform: string; time: number }
 const empty = { entries: [] as Item[], other: 0, dupes: 0 }
 const example =
@@ -238,6 +240,9 @@ export default function Page() {
         starting[id]={file}
         batch.push(file)
         update(id, { file })
+        if (!item.cut) measure(file.blob,seconds=>{
+          setResults(prev=>prev[id]?.file===file ? {...prev,[id]:{file,seconds}} : prev)
+        })
         recent = [
           { url,id,range:item.cut?.text, platform: item.platform, name: file.name, time: Date.now() },
           ...recent.filter((x) => (x.id||x.url) !== id),
@@ -267,6 +272,7 @@ export default function Page() {
   const waiting = items.filter((x) => !results[x.id]?.file)
   const failed = items.filter((x) => results[x.id]?.error)
   const total = items.length
+  const duration = summarize(items,results)
   function edit(url: string, name: string) {
     invalidate()
     setCustom((c) => ({ ...c, [url]: name }))
@@ -451,6 +457,17 @@ export default function Page() {
           )}
           {isReddit && (
             <p className="disclose">Reddit sometimes serves separate audio. These clips may be silent.</p>
+          )}
+          {total > 0 && (
+            <section className="durationSummary" aria-label="Clip summary" role="status" aria-atomic="true">
+              <div><span>Total clips</span><strong>{total}</strong></div>
+              <div><span><Clock3 size={16} aria-hidden="true" />
+                {duration.unknown || duration.invalid ? 'Known duration' : 'Total duration'}</span>
+                <strong>{duration.time}</strong>
+              </div>
+              {duration.unknown > 0 && <p>Duration unknown for {duration.unknown} full {duration.unknown===1?'video':'videos'}. ClipDock checks each file after download.</p>}
+              {duration.invalid > 0 && <p>{duration.invalid} invalid {duration.invalid===1?'range':'ranges'} excluded from duration.</p>}
+            </section>
           )}
           <div className="qtitle">
             <h2>

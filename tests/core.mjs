@@ -128,3 +128,12 @@ assert.deepEqual(cuts.entries.map(e=>e.cut && [e.cut.start,e.cut.end]),[[14,26],
 assert.equal(parse(script,new Map(),false).entries.length,1)
 for(const invalid of ['0:25-0:12','1:67–2:05','0:01–0:01']) assert.ok(parse('['+invalid+']('+repeatedUrl+')').entries[0].invalid)
 console.log('Range parsing, repeated links, full video and invalid times passed.')
+
+const {summarize}=await import('../lib/duration.ts')
+const timed=parse(['0:14–0:26','1:20–1:45','2:05–3:10','0:14–0:26','Full'].map(r=>'['+r+']('+repeatedUrl+')').join(' ')).entries
+assert.equal(timed.length,4)
+assert.deepEqual(summarize(timed,{}),{time:'00:01:42',unknown:1,invalid:0})
+assert.equal(summarize(timed.slice(1),{}).time,'00:01:30')
+assert.equal(summarize(timed,{[timed[3].id]:{seconds:3600.25}}).time,'01:01:42.25')
+assert.equal(summarize(timed.slice(3),{}).time,'—')
+console.log('Clip duration, removal, deduplication and partial totals passed.')

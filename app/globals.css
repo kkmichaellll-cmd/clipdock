@@ -925,3 +925,14 @@ dialog::backdrop {
 .trimControls {margin-top:20px}
 .trimControls p {font-size:13px;line-height:1.5;color:#616179;margin:6px 0 0 51px}
 .cutRange {color:#6142bf;font-size:13px;line-height:1.5;font-weight:600;margin-top:6px}
+.durationSummary {
+  margin-top:24px; display:grid; grid-template-columns: 35% 1fr;
+  padding:20px 0; border-radius:18px; color:#fff;
+  background:linear-gradient(115deg,#5130bc,#6a42dd);
+}
+.durationSummary div {padding:0 clamp(12px,4vw,30px);min-width:0}
+.durationSummary div+div {border-left:1px solid #ffffff54}
+.durationSummary span {display:flex;align-items:center;gap:6px;font-size:clamp(12px,3.4vw,15px);font-weight:550}
+.durationSummary strong {display:block;font-size:clamp(19px,6vw,32px);font-variant-numeric:tabular-nums;line-height:1.2;margin-top:6px;overflow-wrap:anywhere}
+.durationSummary p {grid-column:1/-1;color:#fff;margin:14px clamp(12px,4vw,30px) 0;font-size:13px;line-height:1.5}
+.durationSummary+.qtitle {margin-top:22px}
