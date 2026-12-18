@@ -62,3 +62,19 @@ test('Password-free site, build output, and server endpoints', async (t) => {
     403,
   )
 })
+
+test('YouTube diagnostics distinguish verification from access and format errors', () => {
+  for (const [reason, code] of [
+    ["Sign in to confirm you’re not a bot. Use --cookies-from-browser", 'CHECK'],
+    ['Sign in to confirm your age', 'AGE'],
+    ['Private video. Sign in', 'PRIVATE'],
+    ['HTTP Error 403: Forbidden', '403'],
+    ['HTTP Error 429: Too Many Requests', 'RATE'],
+    ['Requested format is not available', 'FORMAT'],
+    ['Sign in to continue', 'AUTH'],
+    ['No supported JavaScript runtime', 'JS']
+  ]) {
+    const message = explain('WARNING: cookies missing\nERROR: [youtube] video: '+reason, 'YouTube')
+    assert.ok(message.startsWith('[YT-'+code+']'),message)
+  }
+})

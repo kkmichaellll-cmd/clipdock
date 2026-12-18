@@ -43,6 +43,28 @@ export async function normalize(raw, signal) {
 }
 
 export function explain(log, site) {
+  if (site === 'YouTube') {
+    // Classify the actual error, excluding routine cookie advice and video titles.
+    const errors = log.split('\n').filter(line => /^ERROR:/i.test(line))
+    const reason = (errors.length ? errors.join(' ') : log).replace(/--cookies.*$/i, '')
+    if (/not a bot|automated (?:traffic|requests)|unusual traffic|confirm you.re human/i.test(reason))
+      return '[YT-CHECK] YouTube asked the server to verify that the request is human. Signing into ClipDock will not resolve it.'
+    if (/HTTP Error 429|Too Many Requests|rate.limit/i.test(reason))
+      return '[YT-RATE] YouTube temporarily limited requests. Pause downloads and retry later.'
+    if (/private video|members.only|join this channel/i.test(reason))
+      return '[YT-PRIVATE] YouTube restricts access to this video. Open the original post.'
+    if (/age.restricted|confirm your age|verify your age/i.test(reason))
+      return '[YT-AGE] YouTube requires age verification for this video.'
+    if (/403|forbidden|access denied/i.test(reason))
+      return '[YT-403] YouTube refused the media request from this server.'
+    if (/sign.in|log.in|authentication required/i.test(reason))
+      return '[YT-AUTH] YouTube requires authentication for this request. The reason was not specified.'
+    if (/requested format is not available|no video formats/i.test(reason))
+      return '[YT-FORMAT] No compatible video format was available to this server.'
+    if (/javascript runtime|challenge solving failed/i.test(log))
+      return '[YT-JS] The downloader could not complete YouTube JavaScript processing.'
+    log=reason
+  }
   if (
     /login|sign in|registered users|members.only|private video|age.restricted|cookies|authentication/i.test(
       log,
@@ -78,7 +100,7 @@ export function argumentsFor(site, url) {
     '--playlist-end',
     '1',
     '--no-progress',
-    '--no-warnings',
+    ...(site === 'YouTube' ? [] : ['--no-warnings']),
     '--no-continue',
     '--match-filter',
     '!is_live & !is_upcoming',

@@ -1,2 +1,2 @@
 # Install the newest available stable release with its matching JavaScript components.
-yt-dlp[default]>=2026.03.17
+yt-dlp[default]>=2026.12.12
