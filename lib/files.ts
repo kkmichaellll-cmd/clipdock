@@ -47,10 +47,11 @@ async function attempt(
   }
   if (!r?.ok) {
     try {
+      if (item.platform==='Webpage') report('Checking page…')
       r = await fetch('/api/video', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: item.url, thirdParty, refresh }),
+        body: JSON.stringify({ url: item.url, thirdParty, refresh, ...(item.platform==='Webpage'?{webpage:true}:{}) }),
         signal,
       })
     } catch {}

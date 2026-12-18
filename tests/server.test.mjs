@@ -78,3 +78,17 @@ test('YouTube diagnostics distinguish verification from access and format errors
     assert.ok(message.startsWith('[YT-'+code+']'),message)
   }
 })
+
+test('News publisher dispatch and opt-in webpage processing',async()=>{
+  const signal=new AbortController().signal
+  for(const [host,site] of [['www.bbc.com','BBC'],['bbc.co.uk','BBC'],['edition.cnn.com','CNN'],['www.aljazeera.com','Al Jazeera']]){
+    const target=await normalize('https://'+host+'/news/abc',signal)
+    assert.equal(target.site,site)
+    assert.ok(argumentsFor(site,target.url).includes('default,-generic'))
+  }
+  await assert.rejects(normalize('https://www.bbc.com.evil.example/news/a',signal))
+  await assert.rejects(normalize('https://bbc.co.uk/iplayer/foo',signal))
+  await assert.rejects(normalize('https://example.org/article',signal))
+  assert.equal((await normalize('https://example.org/article',signal,true)).site,'Webpage')
+  await assert.rejects(normalize('https://127.0.0.1/test',signal,true))
+})

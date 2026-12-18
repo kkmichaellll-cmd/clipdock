@@ -5,7 +5,7 @@ import { kind, httpLink } from '../lib/clips.ts'
 
 const urls = process.argv.slice(2)
 if (!urls.length) {
-  console.error('Supply a public YouTube or Facebook URL as an argument.')
+  console.error('Supply a public YouTube, Facebook or news video URL as an argument.')
   process.exit(2)
 }
 const app = server()
@@ -15,7 +15,7 @@ try {
   for (const url of urls) {
     const parsed = httpLink(url)
     const platform = parsed && kind(parsed)
-    if (!['Facebook', 'YouTube'].includes(platform)) {
+    if (!['Facebook', 'YouTube', 'BBC', 'CNN', 'Al Jazeera'].includes(platform)) {
       console.error('Unsupported URL')
       process.exitCode = 1
       continue

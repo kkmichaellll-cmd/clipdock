@@ -5,7 +5,7 @@ import { pipeline } from 'node:stream/promises'
 import { pathToFileURL } from 'node:url'
 import { extname } from 'node:path'
 import { POST } from '../app/api/video/route.ts'
-import { kind, httpLink } from '../lib/clips.ts'
+import { kind, httpLink, newsSites, webPage } from '../lib/clips.ts'
 import { download, Problem } from './media.mjs'
 
 const types = {
@@ -68,9 +68,10 @@ export function server() {
         }
         const u = typeof data?.url === 'string' && httpLink(data.url)
         if (!u || u.protocol !== 'https:') return fail(res, 400, 'Paste a valid HTTPS video link.')
-        if (['YouTube', 'Facebook'].includes(kind(u))) {
+        const generic = data.webpage === true && webPage(u)
+        if (generic || ['YouTube', 'Facebook', ...newsSites].includes(kind(u))) {
           try {
-            return await download(data.url, ctrl.signal, res)
+            return await download(data.url, ctrl.signal, res, generic)
           } catch (err) {
             if (
               kind(u) !== 'Facebook' ||

@@ -63,8 +63,18 @@ export function httpLink(s: string): URL | null {
     return null
   }
 }
+const publishers = new Map([
+  ['bbc.com','BBC'], ['bbc.co.uk','BBC'], ['cnn.com','CNN'],
+  ['edition.cnn.com','CNN'], ['aljazeera.com','Al Jazeera'],
+])
+export const newsSites = ['BBC','CNN','Al Jazeera']
+export function webPage(u: URL) {
+  return u.protocol==='https:' && !kind(u) && !/\.(pdf|zip|png|jpg|jpeg|gif|svg|mp3|docx?|xlsx?)$/i.test(u.pathname)
+}
 export function kind(u: URL) {
   if (/\.(mp4|webm|mov|m4v|ogv)$/i.test(u.pathname)) return 'Video'
+  const publisher=publishers.get(u.hostname.replace(/^www\./,''))
+  if (publisher && u.pathname.length>1) return publisher
   for (const [name, domains] of Object.entries(families)) if (matches(u.hostname, domains)) return name
   return matches(u.hostname, cdns) ? 'Video' : ''
 }
@@ -94,14 +104,14 @@ function timestamps(label:string):{cut?:Cut;invalid?:string} {
   return {cut:{start,end,text}}
 }
 export type Item = { id:string; cut?:Cut; invalid?:string; url: string; label: string; platform: string; base: string }
-export function parse(text: string, anchors: Map<string, { label: string; url: string }> = new Map(), autoTrim=true) {
+export function parse(text: string, anchors: Map<string, { label: string; url: string }> = new Map(), autoTrim=true, includePages=false) {
   const entries = new Map<string, Item>()
   let dupes = 0,
     other = 0
   function add(raw: string, label: string) {
     const u = httpLink(raw)
     if (!u) return
-    const platform = kind(u)
+    const platform = kind(u) || (includePages && webPage(u) ? 'Webpage' : '')
     if (!platform) {
       other++
       return
@@ -220,7 +230,7 @@ export function parts(node: Node) {
   visit(node)
   return result
 }
-export function scan(editor: HTMLElement, autoTrim=true) {
+export function scan(editor: HTMLElement, autoTrim=true, includePages=false) {
   const links = new Map<string, { label: string; url: string }>()
   const text = parts(editor)
     .map(({ label, url }) => {
@@ -230,7 +240,7 @@ export function scan(editor: HTMLElement, autoTrim=true) {
       return '\uE000' + id + '\uE001'
     })
     .join('')
-  return parse(text, links,autoTrim)
+  return parse(text, links,autoTrim,includePages)
 }
 
 // A populated TikWM field can point to a missing rendition (HTTP 404).

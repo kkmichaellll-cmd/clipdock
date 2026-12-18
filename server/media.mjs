@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { createReadStream } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import { youtubeID, facebookLink } from '../lib/platforms.ts'
-import { httpLink, kind } from '../lib/clips.ts'
+import { fileURLToPath } from 'node:url'
+import { httpLink, kind, newsSites, webPage } from '../lib/clips.ts'
 
 const maxBytes = 450 * 1024 * 1024
 export class Problem extends Error {
@@ -15,10 +16,17 @@ export class Problem extends Error {
   }
 }
 
-export async function normalize(raw, signal) {
+export async function normalize(raw, signal, generic=false) {
   const u = typeof raw === 'string' ? httpLink(raw) : null
   if (!u || u.protocol !== 'https:') throw new Problem('Use a secure HTTPS link.', 400)
   const site = kind(u)
+  if (generic && webPage(u)) return {site:'Webpage',url:u.href}
+  if (newsSites.includes(site)) {
+    if (!u.pathname.split('/').filter(Boolean).length || /^\/(?:iplayer|live|audio)(?:\/|$)/i.test(u.pathname))
+      throw new Problem('Paste an individual public news article or recorded video.',400)
+    if (u.hostname==='aljazeera.com') u.hostname='www.aljazeera.com'
+    return { site, url:u.href }
+  }
   if (site === 'YouTube') {
     const id = youtubeID(u)
     if (!id) throw new Problem('Paste one YouTube watch, Shorts, or youtu.be link.', 400)
@@ -43,6 +51,15 @@ export async function normalize(raw, signal) {
 }
 
 export function explain(log, site) {
+  if (site==='Webpage' && !/too large/i.test(log))
+    return 'No accessible MP4 found. Try the original video link instead of the article.'
+  if (newsSites.includes(site)) {
+    if (/geo.restricted|not available in your (country|region)|not available from your location/i.test(log))
+      return site+' restricts this video by region.'
+    if (/DRM|protected content/i.test(log)) return site+' protects this video from downloading.'
+    if (/unsupported URL|no (?:video|media)|unable to extract|no suitable/i.test(log))
+      return 'No downloadable video found on this '+site+' page. Try the individual video link.'
+  }
   if (site === 'YouTube') {
     // Classify the actual error, excluding routine cookie advice and video titles.
     const errors = log.split('\n').filter(line => /^ERROR:/i.test(line))
@@ -96,9 +113,9 @@ export function argumentsFor(site, url) {
     '--compat-options',
     'no-certifi',
     '--no-cache-dir',
+    ...(newsSites.includes(site) ? ['--use-extractors','default,-generic','--playlist-items','1'] : []),
     '--no-playlist',
-    '--playlist-end',
-    '1',
+    ...(newsSites.includes(site) ? [] : ['--playlist-end','1']),
     '--no-progress',
     ...(site === 'YouTube' ? [] : ['--no-warnings']),
     '--no-continue',
@@ -160,7 +177,7 @@ function processIn(command, args, cwd, signal, site) {
       if (code !== 0)
         return reject(
           new Problem(
-            command === 'yt-dlp' ? explain(log, site) : 'The downloaded file could not be verified.',
+            command !== 'ffprobe' ? explain(log, site) : 'The downloaded file could not be verified.',
           ),
         )
       resolve(log)
@@ -169,22 +186,24 @@ function processIn(command, args, cwd, signal, site) {
 }
 
 let active = 0
-export async function download(raw, clientSignal, res) {
+export async function download(raw, clientSignal, res, generic=false) {
   if (active >= 2) throw new Problem('Two downloads are running. Retry when one finishes.', 429)
   active++
   let folder
   try {
     const signal = AbortSignal.any([clientSignal, AbortSignal.timeout(8 * 60 * 1000)])
-    const { site, url } = await normalize(raw, signal)
+    const { site, url } = await normalize(raw, signal, generic)
     folder = await mkdtemp(join(tmpdir(), 'clipdock-'))
-    const log = await processIn('yt-dlp', argumentsFor(site, url), folder, signal, site)
+    const log = site==='Webpage'
+      ? await processIn('python3',['-I',fileURLToPath(new URL('./webpage.py',import.meta.url)),url],folder,signal,site)
+      : await processIn('yt-dlp', argumentsFor(site, url), folder, signal, site)
     const file = join(folder, 'media.mp4')
     const info = await stat(file).catch(() => null)
     if (!info?.isFile() || !info.size) throw new Problem(explain(log, site))
     if (info.size > maxBytes) throw new Problem('This file exceeds the 450 MB limit.')
     const check = await processIn(
       'ffprobe',
-      ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'json', 'media.mp4'],
+      ['-v', 'error', '-protocol_whitelist','file','-f','mov','-show_entries', 'stream=codec_type', '-of', 'json', 'media.mp4'],
       folder,
       signal,
       site,
