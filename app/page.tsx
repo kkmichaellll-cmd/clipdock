@@ -23,7 +23,7 @@ import { archive, retrieve, save, type Media } from '../lib/files'
 import { Prepared,isPhone } from './Prepared'
 import { Artwork, Brand } from './art'
 type Result = { progress?: string; error?: string; file?: Media }
-type RecordItem = { url: string; name: string; platform: string; time: number }
+type RecordItem = { id?:string; range?:string; url: string; name: string; platform: string; time: number }
 const empty = { entries: [] as Item[], other: 0, dupes: 0 }
 const example =
   '<p>Opening shot — <a href="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4">Wildflowers</a></p><p>Cut to <a href="https://mdn.github.io/learning-area/html/multimedia-and-embedding/video-and-audio-content/rabbit320.mp4">Rabbit close-up</a> for the next scene.</p>'
@@ -59,6 +59,7 @@ export default function Page() {
   const ed = useRef<HTMLDivElement>(null)
   const [value, setValue] = useState(empty),
     [hasText, setHasText] = useState(false)
+  const [autoTrim,setAutoTrim]=useState(true)
   const [fx, setFx] = useState(true)
   const [named, setNamed] = useState(true),
     [third, setThird] = useState(true)
@@ -74,6 +75,7 @@ export default function Page() {
   const timer = useRef<number>(0)
   useEffect(() => {
     try {
+      setAutoTrim(localStorage.getItem('autoTrim') !== 'false')
       setFx(localStorage.getItem('fx') !== 'false')
       setLog(JSON.parse(localStorage.getItem('clip-history') || '[]'))
       setThird(localStorage.getItem('tikwm') !== 'false')
@@ -94,8 +96,8 @@ export default function Page() {
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => setFeedback(''), 4300)
   }
-  const items = useMemo(() => value.entries.filter((v) => !removed.includes(v.url)), [value, removed])
-  const names = uniqueNames(items.map((x) => custom[x.url]?.trim() || (named && x.label) || x.base))
+  const items = useMemo(() => value.entries.filter((v) => !removed.includes(v.id)), [value, removed])
+  const names = uniqueNames(items.map((x) => custom[x.id]?.trim() || (named && x.label) || x.base))
   const isTik = items.some((x) => x.platform === 'TikTok'),
     isReddit = items.some((x) => x.platform === 'Reddit')
   function invalidate() {
@@ -105,13 +107,13 @@ export default function Page() {
   }
   function read() {
     const editor = ed.current!
-    const after = scan(editor)
+    const after = scan(editor,autoTrim)
     setValue(after)
     setHasText(!!editor.textContent?.trim())
     invalidate()
-    setRemoved((old) => old.filter((url) => after.entries.some((v) => v.url === url)))
+    setRemoved((old) => old.filter((url) => after.entries.some((v) => v.id === url)))
     setCustom((old) =>
-      Object.fromEntries(Object.entries(old).filter(([url]) => after.entries.some((v) => v.url === url))),
+      Object.fromEntries(Object.entries(old).filter(([url]) => after.entries.some((v) => v.id === url))),
     )
   }
   function clear() {
@@ -203,41 +205,42 @@ export default function Page() {
     const batch: Media[] = []
     let recent = log
     const starting = { ...results }
-    for (const item of queue) starting[item.url] = { progress: 'Waiting' }
+    for (const item of queue) starting[item.id] = { progress: 'Waiting' }
     setResults({ ...starting })
     const update = (url: string, v: Result) => setResults((r) => ({ ...r, [url]: v }))
     let left = 450 * 1024 * 1024
+    let cached:{url:string;media:Media}|undefined
     let lastTik = 0
     for (const item of queue) {
-      const { url } = item
+      const { url,id } = item
       if (controller.signal.aborted) {
-        update(url, {})
+        update(id, {})
         continue
       }
       const name = names[items.indexOf(item)]
-      update(url, { progress: 'Connecting…' })
+      update(id, { progress: 'Connecting…' })
       if (item.platform === 'TikTok') {
         const delay = 1400 - (Date.now() - lastTik)
         if (delay > 0) await new Promise((r) => setTimeout(r, delay))
         lastTik = Date.now()
       }
       try {
-        const file = await retrieve(
-          item,
-          name,
-          third,
-          controller.signal,
-          (v) => update(url, { progress: v }),
-          left,
-          fx,
-        )
+        if(item.invalid) throw new Error(item.invalid)
+        const report=(progress:string)=>update(id,{progress})
+        const source=cached?.url===url ? cached.media :
+          await retrieve(item,name,third,controller.signal,report,item.cut?450*1048576:left,fx)
+        cached=item.cut?{url,media:source}:undefined
+        const file=item.cut?
+          await (await import('../lib/trim')).trim(source,name,item.cut,controller.signal,report):
+          {...source,name:name+source.name.slice(source.name.lastIndexOf('.'))}
+        if(file.blob.size>left) throw new Error('Batch limit reached. Save fewer clips at a time.')
         left -= file.blob.size
-        starting[url]={file}
+        starting[id]={file}
         batch.push(file)
-        update(url, { file })
+        update(id, { file })
         recent = [
-          { url, platform: item.platform, name: file.name, time: Date.now() },
-          ...recent.filter((x) => x.url !== url),
+          { url,id,range:item.cut?.text, platform: item.platform, name: file.name, time: Date.now() },
+          ...recent.filter((x) => (x.id||x.url) !== id),
         ].slice(0, 50)
         history(recent)
       } catch (e) {
@@ -245,12 +248,12 @@ export default function Page() {
           e instanceof Error && !(e instanceof TypeError)
             ? e.message
             : 'Unable to load this file. The host may block downloads.'
-        update(url, controller.signal.aborted ? {} : { error: message })
+        update(id, controller.signal.aborted ? {} : { error: message })
       }
     }
     setBusy(false)
     const stopped = controller.signal.aborted
-    const ready = items.flatMap(x=>starting[x.url]?.file ? [starting[x.url].file!] : [])
+    const ready = items.flatMap(x=>starting[x.id]?.file ? [starting[x.id].file!] : [])
     if (ready.length) setBundle(ready)
     setNotice((stopped?'Stopped. ':'')+ready.length+' of '+items.length+' ready.'+
       (ready.length<items.length?' Check the remaining links below.':''))
@@ -261,8 +264,8 @@ export default function Page() {
       } catch {flash('Use the save options below.')}
     }
   }
-  const waiting = items.filter((x) => !results[x.url]?.file)
-  const failed = items.filter((x) => results[x.url]?.error)
+  const waiting = items.filter((x) => !results[x.id]?.file)
+  const failed = items.filter((x) => results[x.id]?.error)
   const total = items.length
   function edit(url: string, name: string) {
     invalidate()
@@ -376,6 +379,19 @@ export default function Page() {
                 )}
               </div>
             </div>
+            <div className="trimControls">
+              <div className="label">
+                <Switch title="Auto-trim using timestamps" disabled={busy} value={autoTrim} change={(v)=>{
+                  setAutoTrim(v)
+                  persist('autoTrim',v)
+                  if(ed.current) setValue(scan(ed.current,v))
+                  setRemoved([])
+                  invalidate()
+                }}/>
+                <span>Auto-trim using timestamps</span>
+              </div>
+              {autoTrim && <p>Link a range like 0:14–0:26 to a video. Links without a range save the full video.</p>}
+            </div>
             <div className="actions">
               <div className="label">
                 <Switch
@@ -477,12 +493,12 @@ export default function Page() {
           ) : (
             <div className="list">
               {items.map((item, i) => {
-                const { url, platform } = item,
-                  res = results[url]
+                const { url,id, platform } = item,
+                  res = results[id]
                 const ext =
                   res?.file?.name.split('.').pop() || /\.(mov|webm|ogv)(?:\?|$)/i.exec(url)?.[1] || 'mp4'
                 return (
-                  <div className="record" key={url}>
+                  <div className="record" key={id}>
                     <div className="logo">
                       <Brand name={platform} />
                     </div>
@@ -491,12 +507,12 @@ export default function Page() {
                         <input
                           disabled={busy}
                           aria-label={'Filename ' + (i + 1)}
-                          value={custom[url] ?? names[i]}
+                          value={custom[id] ?? names[i]}
                           onFocus={(e) => e.target.select()}
-                          onChange={(e) => edit(url, e.target.value)}
+                          onChange={(e) => edit(id, e.target.value)}
                           maxLength={190}
                           onBlur={() => {
-                            if (custom[url] !== undefined) setCustom((c) => ({ ...c, [url]: names[i] }))
+                            if (custom[id] !== undefined) setCustom((c) => ({ ...c, [id]: names[i] }))
                           }}
                         />
                         <span>.{ext}</span>
@@ -518,13 +534,15 @@ export default function Page() {
                             </>
                           ) : res?.error ? (
                             'Failed'
-                          ) : named && item.label && !custom[url] ? (
+                          ) : named && item.label && !custom[id] ? (
                             'Hyperlink name'
                           ) : (
                             'Edit filename above'
                           )}
                         </span>
                       </div>
+                      {item.cut && <div className="cutRange">{item.cut.text} · {Number((item.cut.end-item.cut.start).toFixed(3))} s</div>}
+                      {item.invalid && !res?.error && <div className="err">{item.invalid}</div>}
                       {res?.error && <div className="err">{res.error}</div>}
                     </div>
                     <div className="buttons">
@@ -542,7 +560,7 @@ export default function Page() {
                         disabled={busy}
                         aria-label={'Remove ' + names[i]}
                         onClick={() => {
-                          setRemoved((r) => [...r, url])
+                          setRemoved((r) => [...r, id])
                           invalidate()
                         }}
                       >
@@ -582,7 +600,7 @@ export default function Page() {
           ) : (
             <div className="list">
               {log.map((x) => (
-                <div key={x.url} className="record">
+                <div key={x.id||x.url} className="record">
                   <div className="logo">
                     <Brand name={x.platform} />
                   </div>
@@ -603,10 +621,10 @@ export default function Page() {
                       setTab('Downloader')
                       const tmp = document.createElement('a')
                       tmp.href = x.url
-                      tmp.textContent = clean(x.name)
+                      tmp.textContent = x.range || clean(x.name)
                       insert(tmp.outerHTML, '', true)
-                      setRemoved((a) => a.filter((y) => y !== x.url))
-                      setCustom((c) => ({ ...c, [x.url]: clean(x.name) }))
+                      setRemoved((a) => a.filter((y) => y !== (autoTrim && x.id || x.url)))
+                      setCustom((c) => ({ ...c, [autoTrim && x.id || x.url]: clean(x.name) }))
                       flash('Added to queue.')
                     }}
                   >
@@ -640,6 +658,8 @@ export default function Page() {
                 Copy formatted text from a document or webpage and paste normally. Links appear in the queue
                 automatically. Tap a filename to edit it.
               </p>
+              <h3>Trim a video</h3>
+              <p>Make 0:14–0:26 the clickable text, or paste a Markdown link. Use one range per link. You can repeat a URL for different ranges. Times use minutes:seconds or hours:minutes:seconds. Turn off auto-trim to save full videos. Keep this tab open while your device trims the clips.</p>
               <h3>Which links work?</h3>
               <p>
                 Paste a public Facebook video or Reel, YouTube watch link or Short, X post, TikTok link or

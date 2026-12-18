@@ -83,8 +83,18 @@ export function clean(s: string) {
   while (enc.encode(s).length > 185) s = Array.from(s).slice(0, -1).join('')
   return s.trim()
 }
-export type Item = { url: string; label: string; platform: string; base: string }
-export function parse(text: string, anchors: Map<string, { label: string; url: string }> = new Map()) {
+export type Cut = { start:number; end:number; text:string }
+function timestamps(label:string):{cut?:Cut;invalid?:string} {
+  const matches=[...label.matchAll(/(?<![\d:])(\d{1,4}(?::\d{1,2}){1,2}(?:\.\d{1,3})?)\s*(?:[-–—−]|to|→)\s*(\d{1,4}(?::\d{1,2}){1,2}(?:\.\d{1,3})?)(?![\d:])/gi)]
+  if(!matches.length) return {}
+  const seconds=(s:string)=>s.split(':').map(Number).reduce((n,v,i)=>i && v>=60?NaN:n*60+v,0)
+  const [text,a,b]=matches[0]
+  const start=seconds(a),end=seconds(b)
+  if(matches.length>1 || !(end>start)) return {invalid:'Use one valid range per hyperlink, with the end after the start.'}
+  return {cut:{start,end,text}}
+}
+export type Item = { id:string; cut?:Cut; invalid?:string; url: string; label: string; platform: string; base: string }
+export function parse(text: string, anchors: Map<string, { label: string; url: string }> = new Map(), autoTrim=true) {
   const entries = new Map<string, Item>()
   let dupes = 0,
     other = 0
@@ -122,20 +132,23 @@ export function parse(text: string, anchors: Map<string, { label: string; url: s
       }
       key.pathname = key.pathname.replace(/\/$/, '')
     }
-    const existing = entries.get(key.href)
+    const range=autoTrim?timestamps(label):{}
+    const suffix=range.cut?'|'+range.cut.start+'-'+range.cut.end:range.invalid?'|bad:'+label:''
+    const identity=key.href+suffix
+    const existing = entries.get(identity)
     let base = ''
     if (platform === 'Video')
       try {
         base = clean(decodeURIComponent(u.pathname.split('/').pop() || ''))
       } catch {}
     base ||= platform + ' clip ' + String(entries.size + 1).padStart(2, '0')
-    label = clean(label)
+    label = clean(range.cut?label.replace(/:/g,"-"):label)
     if (existing) {
       dupes++
       existing.label ||= label
       return
     }
-    entries.set(key.href, { url: u.href, label, platform, base })
+    entries.set(identity, { ...range,id:u.href+suffix,url: u.href, label, platform, base })
   }
   const pattern =
     /\uE000(\d+)\uE001|\[([^\]\n]{1,500})\]\((https?:\/\/[^\s<>]+?)\)(?=[\s.,!;:]|$)|(?:https?:\/\/|www\.)[^\s<>"\uE000\uE001]+/gi
@@ -207,7 +220,7 @@ export function parts(node: Node) {
   visit(node)
   return result
 }
-export function scan(editor: HTMLElement) {
+export function scan(editor: HTMLElement, autoTrim=true) {
   const links = new Map<string, { label: string; url: string }>()
   const text = parts(editor)
     .map(({ label, url }) => {
@@ -217,7 +230,7 @@ export function scan(editor: HTMLElement) {
       return '\uE000' + id + '\uE001'
     })
     .join('')
-  return parse(text, links)
+  return parse(text, links,autoTrim)
 }
 
 // A populated TikWM field can point to a missing rendition (HTTP 404).

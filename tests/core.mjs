@@ -117,3 +117,14 @@ try {
   assert.equal(splitFiles([big,big],false).length,1)
   console.log('TikTok retry, filename and mobile archive splitting passed.')
 } finally { globalThis.fetch=originalFetch }
+
+const repeatedUrl='https://vt.tiktok.com/ABCDE/'
+const ranges=['Opening (0:14–0:26)','1:20 - 1:45','00:00:14—00:00:26','Full video','1:05:07 to 1:05:09']
+const script=ranges.map(r=>'['+r+']('+repeatedUrl+')').join('\n')
+const cuts=parse(script)
+assert.equal(cuts.dupes,1)
+assert.equal(new Set(cuts.entries.map(e=>e.id)).size,4)
+assert.deepEqual(cuts.entries.map(e=>e.cut && [e.cut.start,e.cut.end]),[[14,26],[80,105],undefined,[3907,3909]])
+assert.equal(parse(script,new Map(),false).entries.length,1)
+for(const invalid of ['0:25-0:12','1:67–2:05','0:01–0:01']) assert.ok(parse('['+invalid+']('+repeatedUrl+')').entries[0].invalid)
+console.log('Range parsing, repeated links, full video and invalid times passed.')

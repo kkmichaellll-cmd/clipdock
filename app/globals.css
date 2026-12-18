@@ -922,3 +922,6 @@ dialog::backdrop {
 .prepared p{font-size:14px;color:var(--second);margin-top:8px}
 .prepared p[role=alert]{color:#a73851}
 @media(max-width:600px){.saveRow span{width:100%}.saveRow button,.downloadLink{min-height:44px;flex:1;white-space:nowrap}}
+.trimControls {margin-top:20px}
+.trimControls p {font-size:13px;line-height:1.5;color:#616179;margin:6px 0 0 51px}
+.cutRange {color:#6142bf;font-size:13px;line-height:1.5;font-weight:600;margin-top:6px}

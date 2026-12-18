@@ -12,6 +12,7 @@ import { download, Problem } from './media.mjs'
 const digest = (v) => createHash('sha256').update(v).digest()
 const types = {
   '.html': 'text/html; charset=utf-8',
+  '.wasm': 'application/wasm',
   '.css': 'text/css',
   '.js': 'text/javascript',
   '.woff2': 'font/woff2',
@@ -38,7 +39,7 @@ export function server(password) {
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
     )
     try {
       const path = req.url.split('?')[0]
@@ -100,11 +101,12 @@ export function server(password) {
       if (!['GET', 'HEAD'].includes(req.method)) return fail(res, 405, 'Invalid method.')
       const file = path === '/' ? '/index.html' : path
       if (
-        !/^\/(?:index\.html|favicon\.svg|OFL\.txt|dm\.woff2|assets\/[A-Za-z0-9_-]+\.(?:js|css|woff2|svg))$/.test(
+        !/^\/(?:index\.html|favicon\.svg|OFL\.txt|dm\.woff2|assets\/[A-Za-z0-9_-]+\.(?:js|css|woff2|svg|wasm))$/.test(
           file,
         )
       )
         return fail(res, 404, 'Not found.')
+      if(file.endsWith('.wasm')) res.setHeader('Cache-Control','private, max-age=604800, immutable')
       const bytes = await readFile(new URL('../dist' + file, import.meta.url))
       res.setHeader('Content-Type', types[extname(file)])
       res.end(req.method === 'HEAD' ? undefined : bytes)

@@ -66,3 +66,23 @@ The Docker build installs a current stable yt-dlp release and matching JavaScrip
 - `server/media.mjs` prepares public Facebook and YouTube videos and verifies the file with ffprobe.
 - `app/api/video/route.ts` handles public media URLs and additional platforms.
 - `public/OFL.txt` contains the license for the included DM Sans font.
+
+## Auto-trim using timestamps
+
+Paste rich text with a clickable range such as 0:14–0:26, or Markdown such as
+[Opening 0:14–0:26](https://example.org/video.mp4). Use one range per link.
+The same source can appear several times with different ranges. Exact duplicate
+ranges are skipped. Single timestamps or links without ranges save the full video.
+Times accept minutes:seconds or hours:minutes:seconds. Colons in filenames become hyphens.
+
+The Vite build includes a lazy-loaded, single-thread FFmpeg WebAssembly worker.
+The browser downloads the source first, then encodes each requested range as
+H.264 MP4 with AAC when audio is present. Cuts are subject to frame timing.
+Keep the page open. Large inputs and long cuts can exceed mobile memory or the
+15-minute processing timeout per clip. A failed trim is marked in the queue.
+Existing media access and batch size restrictions still apply.
+
+For an existing deployment keep the existing server and routing configuration.
+Build with npm ci and npm run build. Serve the complete dist directory, including
+assets/*.wasm with application/wasm. A custom CSP must allow same-origin workers
+and WebAssembly. The included Node server handles this automatically.
