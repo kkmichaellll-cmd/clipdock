@@ -19,12 +19,13 @@ import {
   Square,
   Video,
 } from 'lucide-react'
-import { scan, fromHTML, uniqueNames, clean, type Item } from '../lib/clips'
+import { newsSites, scan, fromHTML, uniqueNames, clean, type Item } from '../lib/clips'
 import { archive, retrieve, save, type Media } from '../lib/files'
+import { sourceKey, pause, localSource } from '../lib/recovery'
 import { Prepared,isPhone } from './Prepared'
 import { Artwork, Brand } from './art'
 import { summarize, measure } from "../lib/duration"
-type Result = { seconds?:number; progress?: string; error?: string; file?: Media }
+type Result = { seconds?:number; progress?: string; error?: string; recover?:boolean; file?: Media }
 type RecordItem = { id?:string; range?:string; url: string; name: string; platform: string; time: number }
 const empty = { entries: [] as Item[], other: 0, dupes: 0 }
 const example =
@@ -61,6 +62,7 @@ export default function Page() {
   const ed = useRef<HTMLDivElement>(null)
   const [value, setValue] = useState(empty),
     [hasText, setHasText] = useState(false)
+  const [includePages,setIncludePages]=useState(false)
   const [autoTrim,setAutoTrim]=useState(true)
   const [fx, setFx] = useState(true)
   const [named, setNamed] = useState(true),
@@ -109,7 +111,7 @@ export default function Page() {
   }
   function read() {
     const editor = ed.current!
-    const after = scan(editor,autoTrim)
+    const after = scan(editor,autoTrim,includePages)
     setValue(after)
     setHasText(!!editor.textContent?.trim())
     invalidate()
@@ -192,7 +194,8 @@ export default function Page() {
     setLog(a)
     persist('clip-history', a)
   }
-  async function run(queue: Item[]) {
+  const nextYouTube = useRef(0)
+  async function run(queue: Item[], local?:File) {
     if (busy) return
     if (!queue.length) {
       flash('Paste a video link or text containing hyperlinks first.')
@@ -212,6 +215,8 @@ export default function Page() {
     const update = (url: string, v: Result) => setResults((r) => ({ ...r, [url]: v }))
     let left = 450 * 1024 * 1024
     let cached:{url:string;media:Media}|undefined
+    const blocked=new Map<string,string>()
+    let selected:Media|undefined
     let lastTik = 0
     for (const item of queue) {
       const { url,id } = item
@@ -229,9 +234,30 @@ export default function Page() {
       try {
         if(item.invalid) throw new Error(item.invalid)
         const report=(progress:string)=>update(id,{progress})
-        const source=cached?.url===url ? cached.media :
-          await retrieve(item,name,third,controller.signal,report,item.cut?450*1048576:left,fx)
-        cached=item.cut?{url,media:source}:undefined
+        const key=sourceKey(item)
+        let source:Media
+        if(local){
+          report('Reading local video…')
+          selected ??= await localSource(local,queue.some(x=>!x.cut),controller.signal)
+          source=selected
+        } else if(cached?.url===key) {
+          source=cached.media
+        } else {
+          if(blocked.has(key)) throw Error(blocked.get(key))
+          if(item.platform==='YouTube'){
+            const wait=nextYouTube.current-Date.now()
+            if(wait>0){
+              report('Waiting for YouTube…')
+              await pause(wait,controller.signal)
+            }
+          }
+          try {
+            source=await retrieve(item,name,third,controller.signal,report,item.cut?450*1048576:left,fx)
+          } finally {
+            if(item.platform==='YouTube') nextYouTube.current=Date.now()+6000
+          }
+          if(item.platform==='YouTube'||item.cut) cached={url:key,media:source}
+        }
         const file=item.cut?
           await (await import('../lib/trim')).trim(source,name,item.cut,controller.signal,report):
           {...source,name:name+source.name.slice(source.name.lastIndexOf('.'))}
@@ -253,7 +279,9 @@ export default function Page() {
           e instanceof Error && !(e instanceof TypeError)
             ? e.message
             : 'Unable to load this file. The host may block downloads.'
-        update(id, controller.signal.aborted ? {} : { error: message })
+        const challenge=item.platform==='YouTube' && /^\[YT-(CHECK|RATE|AUTH|403)\]/.test(message)
+        if(challenge) blocked.set(sourceKey(item),message)
+        update(id, controller.signal.aborted ? {} : { error: message, recover:challenge||!!local })
       }
     }
     setBusy(false)
@@ -365,7 +393,7 @@ export default function Page() {
                 onInput={read}
               />
               {!hasText && (
-                <div className="placeholder">Paste a video URL or text with embedded links here…</div>
+                <div className="placeholder">Paste a video, news article or script with links…</div>
               )}
               <div className="footnote">
                 {hasText ? (
@@ -390,7 +418,7 @@ export default function Page() {
                 <Switch title="Auto-trim using timestamps" disabled={busy} value={autoTrim} change={(v)=>{
                   setAutoTrim(v)
                   persist('autoTrim',v)
-                  if(ed.current) setValue(scan(ed.current,v))
+                  if(ed.current) setValue(scan(ed.current,v,includePages))
                   setRemoved([])
                   invalidate()
                 }}/>
@@ -398,6 +426,17 @@ export default function Page() {
               </div>
               {autoTrim && <p>Link a range like 0:14–0:26 to a video. Links without a range save the full video.</p>}
             </div>
+            {(includePages || value.other>0) && <div className="trimControls">
+              <div className="label">
+                <Switch title="Check other webpages" disabled={busy} value={includePages} change={(v)=>{
+                  setIncludePages(v)
+                  if(ed.current) setValue(scan(ed.current,autoTrim,v))
+                  invalidate()
+                }}/>
+                <span>Check other webpages</span>
+              </div>
+              <p>Include unlisted HTTPS pages. Remove reference links before downloading. ClipDock checks for a public MP4 on each page.</p>
+            </div>}
             <div className="actions">
               <div className="label">
                 <Switch
@@ -441,6 +480,8 @@ export default function Page() {
               )}
             </div>
           </div>
+          {items.some(i=>newsSites.includes(i.platform)||i.platform==='Webpage') &&
+            <p className="disclose">ClipDock looks for one video per page. If a page has several videos, paste the specific video link for the clip you want.</p>}
           {isTik && (
             <p className="disclose">
               {third
@@ -536,7 +577,7 @@ export default function Page() {
                       </div>
                       <div className="source">
                         <a title={url} target="_blank" rel="noreferrer" href={url}>
-                          {platform === 'Video' ? new URL(url).hostname : platform} <ExternalLink />
+                          {platform === 'Video' || platform === 'Webpage' ? new URL(url).hostname : platform} <ExternalLink />
                         </a>
                         <span className={res?.file ? 'ok' : res?.error ? 'error' : ''}>
                           {res?.progress ? (
@@ -561,6 +602,20 @@ export default function Page() {
                       {item.cut && <div className="cutRange">{item.cut.text} · {Number((item.cut.end-item.cut.start).toFixed(3))} s</div>}
                       {item.invalid && !res?.error && <div className="err">{item.invalid}</div>}
                       {res?.error && <div className="err">{res.error}</div>}
+                      {res?.recover && <div className="recoverVideo">
+                        <label>
+                          <Video size={16}/>Use local video
+                          <input type="file" disabled={busy} accept=".mp4,.m4v,.mov,.webm"
+                            aria-label={'Use local video for '+names[i]}
+                            onChange={e=>{
+                              const file=e.currentTarget.files?.[0]
+                              e.currentTarget.value=''
+                              if(file) run(items.filter(x=>sourceKey(x)===sourceKey(item) &&
+                                !results[x.id]?.file && !x.invalid),file)
+                            }}/>
+                        </label>
+                        <p>Choose the original video to finish all pending clips from this link. The file stays on this device.</p>
+                      </div>}
                     </div>
                     <div className="buttons">
                       <button
@@ -679,7 +734,7 @@ export default function Page() {
               <p>Make 0:14–0:26 the clickable text, or paste a Markdown link. Use one range per link. You can repeat a URL for different ranges. Times use minutes:seconds or hours:minutes:seconds. Turn off auto-trim to save full videos. Keep this tab open while your device trims the clips.</p>
               <h3>Which links work?</h3>
               <p>
-                Paste a public Facebook video or Reel, YouTube watch link or Short, X post, TikTok link or
+                BBC, CNN and Al Jazeera articles are detected automatically. For other sites, enable Check other webpages after pasting. Pages requiring a login, protected players or JavaScript may not work. Paste a public Facebook video or Reel, YouTube watch link or Short, X post, TikTok link or
                 direct video URL. Facebook and YouTube clips are processed on your server. YouTube video and
                 audio tracks are combined when available. Private videos, live streams, protected media and
                 sign-in checks can prevent a download. Instagram, Pinterest, Reddit and Vimeo support varies

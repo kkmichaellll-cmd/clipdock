@@ -936,3 +936,7 @@ dialog::backdrop {
 .durationSummary strong {display:block;font-size:clamp(19px,6vw,32px);font-variant-numeric:tabular-nums;line-height:1.2;margin-top:6px;overflow-wrap:anywhere}
 .durationSummary p {grid-column:1/-1;color:#fff;margin:14px clamp(12px,4vw,30px) 0;font-size:13px;line-height:1.5}
 .durationSummary+.qtitle {margin-top:22px}
+.recoverVideo label {position:relative;display:inline-flex;align-items:center;gap:6px;background:#eee9ff;color:#5032b1;padding:10px 12px;border-radius:10px;margin-top:12px;font-size:14px;font-weight:650}
+.recoverVideo input {position:absolute;inset:0;width:100%;height:100%;cursor:pointer;opacity:0}
+.recoverVideo label:focus-within {outline:2px solid #673cd2;outline-offset:3px}
+.recoverVideo p {font-size:13px;line-height:1.45;color:#606078;margin-top:7px}
