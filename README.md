@@ -6,9 +6,9 @@ A personal, mobile-friendly video downloader. Paste a link, a formatted script, 
 
 1. Extract the ZIP. Upload the **contents** of the extracted folder to a private GitHub repository. The root should show `Dockerfile`, `package.json`, `index.html`, `app`, and `server`.
 2. In [Railway](https://railway.com/), create a project from your GitHub repository. The included Dockerfile builds the website and installs Node.js, Python, yt-dlp, and FFmpeg. A Docker host with HTTPS and enough temporary storage also works. Standard GitHub Pages and static-only hosting cannot run the media server.
-3. In service variables, create `CLIPDOCK_PASSWORD`. Generate a unique password with at least 16 printable ASCII characters and no spaces. Store it only in the hosting provider's settings. An initial deployment without this variable will stop until you set it and deploy again.
+3. ClipDock opens without a login. Anyone who can reach a public deployment can use its download service and consume hosting resources. The old CLIPDOCK_PASSWORD setting is ignored.
 4. Deploy and generate an HTTPS domain in the service's networking settings. If asked for a target port, use the port reported in the startup log. The default is 3000. Hosting, build time and traffic may incur charges.
-5. Open the HTTPS URL on your phone or PC. Use the username **kenny** and the password you set. Use a private browser window on shared devices because browsers may retain the login. The GitHub version has its own login independent of ChatGPT.
+5. Open the HTTPS URL on your phone or PC. On shared devices, clear download history after use.
 6. Click **Try example** and then **Download all** to check the interface and ZIP. That example uses two direct public MP4s. Separately check a short public video you have permission to download on each platform you need.
 
 See [Railway Dockerfiles](https://docs.railway.com/builds/dockerfiles) and [Railway networking](https://docs.railway.com/networking/public-networking).
@@ -33,7 +33,7 @@ The browser parses your script. It sends selected video URLs for processing and 
 
 ## Optional local checks
 
-If Docker is installed, create a local file named `.env` containing `CLIPDOCK_PASSWORD=` followed by your unique password. Never commit this file. Then run the following command in the project folder.
+If Docker is installed, run the following command in the project folder.
 
 ```sh
 docker compose up --build
@@ -41,7 +41,7 @@ docker compose up --build
 
 Open [http://127.0.0.1:3000](http://127.0.0.1:3000) on the same computer. Use the hosted version for access from your phone.
 
-For a manual installation, use Node.js 24 LTS, Python 3.11 or newer, and FFmpeg with ffprobe. Install requirements.txt in a virtual environment and activate it. Ensure yt-dlp, node, ffmpeg and ffprobe are on PATH. Set CLIPDOCK_PASSWORD in the shell and run the following commands.
+For a manual installation, use Node.js 24 LTS, Python 3.11 or newer, and FFmpeg with ffprobe. Install requirements.txt in a virtual environment and activate it. Ensure yt-dlp, node, ffmpeg and ffprobe are on PATH. Run the following commands.
 
 ```sh
 npm ci
@@ -62,7 +62,7 @@ The Docker build installs a current stable yt-dlp release and matching JavaScrip
 
 - `app/page.tsx`, `app/art.tsx` and `app/globals.css` provide the interface.
 - `lib/clips.ts`, `lib/platforms.ts` and `lib/files.ts` handle links, filenames, downloads and ZIPs.
-- `server/index.mjs` handles authentication, the static site and API requests.
+- `server/index.mjs` handles the static site and API requests.
 - `server/media.mjs` prepares public Facebook and YouTube videos and verifies the file with ffprobe.
 - `app/api/video/route.ts` handles public media URLs and additional platforms.
 - `public/OFL.txt` contains the license for the included DM Sans font.

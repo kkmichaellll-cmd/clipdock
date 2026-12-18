@@ -1,6 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { randomBytes } from 'node:crypto'
 import { server } from '../server/index.mjs'
 import { normalize, explain, argumentsFor } from '../server/media.mjs'
 
@@ -29,20 +28,22 @@ test('Individual videos only. No other hosts or cookie input.', async () => {
   assert.match(explain('SERVER ERROR 403', 'YouTube'), /refused/)
   assert.match(explain('Sign in to continue', 'Facebook'), /sign-in/)
 })
-test('Private site, build output, and server endpoints', async (t) => {
-  const password = randomBytes(20).toString('hex')
-  const app = server(password)
+test('Password-free site, build output, and server endpoints', async (t) => {
+  const app = server()
   await new Promise((done) => app.listen(0, '127.0.0.1', done))
   t.after(() => app.close())
   const origin = 'http://127.0.0.1:' + app.address().port
   const headers = {
-    authorization: 'Basic ' + Buffer.from('kenny:' + password).toString('base64'),
     'content-type': 'application/json',
   }
   const hit = (url, init) => fetch(origin + url, init)
-  assert.equal((await hit('/')).status, 401)
+  const home = await hit('/')
+  assert.equal(home.status, 200)
+  assert.equal(home.headers.has('www-authenticate'), false)
   assert.equal((await hit('/health')).status, 200)
-  assert.equal((await hit('/api/video', { method: 'POST' })).status, 401)
+  const invalid = await hit('/api/video', { method: 'POST' })
+  assert.equal(invalid.status, 403)
+  assert.equal(invalid.headers.has('www-authenticate'), false)
   assert.equal((await hit('/server/index.mjs', { headers })).status, 404)
   const html = await (await hit('/', { headers })).text()
   assert.ok(html.includes('ClipDock'))

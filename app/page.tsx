@@ -710,7 +710,7 @@ export default function Page() {
               <p>
                 If X cannot return a video, share the public post ID with FxTwitter to look for an MP4 file.
               </p>
-              <h3>Private workspace</h3>
+              <h3>Storage on this device</h3>
               <p>
                 History stores filenames and links in this browser. Video files are prepared temporarily in
                 this tab. Clearing history leaves your saved files intact.

@@ -1,5 +1,4 @@
 import { createServer } from 'node:http'
-import { createHash, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -9,7 +8,6 @@ import { POST } from '../app/api/video/route.ts'
 import { kind, httpLink } from '../lib/clips.ts'
 import { download, Problem } from './media.mjs'
 
-const digest = (v) => createHash('sha256').update(v).digest()
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.wasm': 'application/wasm',
@@ -28,10 +26,7 @@ function fail(res, status, message) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
   res.end(JSON.stringify({ message }))
 }
-export function server(password) {
-  if (typeof password !== 'string' || password.length < 16 || !/^[\x21-\x7e]+$/.test(password))
-    throw Error('Set CLIPDOCK_PASSWORD to at least 16 printable ASCII characters without spaces.')
-  const expected = digest('Basic ' + Buffer.from('kenny:' + password).toString('base64'))
+export function server() {
   return createServer(async (req, res) => {
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -46,10 +41,6 @@ export function server(password) {
       if (path === '/health' && req.method === 'GET') {
         res.end('ok')
         return
-      }
-      if (!timingSafeEqual(expected, digest(req.headers.authorization || ''))) {
-        res.setHeader('WWW-Authenticate', 'Basic realm="ClipDock", charset="UTF-8"')
-        return fail(res, 401, 'Sign in to ClipDock.')
       }
       if (path === '/api/video') {
         if (req.method !== 'POST') return fail(res, 405, 'Use POST.')
@@ -133,7 +124,7 @@ async function stream(response, res) {
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const port = Number(process.env.PORT || 3000)
-  server(process.env.CLIPDOCK_PASSWORD).listen(port, process.env.HOST || '127.0.0.1', () =>
+  server().listen(port, process.env.HOST || '127.0.0.1', () =>
     console.log('ClipDock is listening on port ' + port),
   )
 }

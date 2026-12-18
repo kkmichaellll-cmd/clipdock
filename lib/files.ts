@@ -55,7 +55,7 @@ async function attempt(
       })
     } catch {}
   }
-  if (r?.status===401) throw Error('Your ClipDock login expired. Save the ready clips before signing in again.')
+  if (r?.status===401) throw Error('Access was denied by the video source or hosting service. Check the original link.')
   let error = 'Couldn’t reach this video. Try again.'
   if (!r?.ok && !signal.aborted) {
     if (r)

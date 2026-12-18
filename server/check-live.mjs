@@ -1,7 +1,6 @@
 // Optional live test for public links the operator is authorized to download.
-// Runs through the same authenticated API and verifies container bytes.
+// Runs through the same download API and verifies container bytes.
 import { server } from './index.mjs'
-import { randomBytes } from 'node:crypto'
 import { kind, httpLink } from '../lib/clips.ts'
 
 const urls = process.argv.slice(2)
@@ -9,8 +8,7 @@ if (!urls.length) {
   console.error('Supply a public YouTube or Facebook URL as an argument.')
   process.exit(2)
 }
-const password = randomBytes(24).toString('hex')
-const app = server(password)
+const app = server()
 await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve))
 const address = 'http://127.0.0.1:' + app.address().port
 try {
@@ -26,7 +24,6 @@ try {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: 'Basic ' + Buffer.from('kenny:' + password).toString('base64'),
       },
       body: JSON.stringify({ url }),
       signal: AbortSignal.timeout(520000),
