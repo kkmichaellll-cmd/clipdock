@@ -246,11 +246,15 @@ export function scan(editor: HTMLElement, autoTrim=true, includePages=false) {
 // A populated TikWM field can point to a missing rendition (HTTP 404).
 // Keep the original preference unless TikWM reports that file as empty.
 export async function tikTokFile(
-  info: {wmplay?: string; play?: string; wm_size?: number},
+  info: {wmplay?: string; play?: string; wm_size?: number; size?:number; hdplay?:string; hd_size?:number},
   request: (url: string) => Promise<Response>,
   signal?: AbortSignal,
 ) {
-  const list = info?.wm_size === 0 ? [info.play, info.wmplay] : [info?.wmplay, info?.play]
+  const list = bySize([
+    {url:info?.wmplay, bytes:Number(info?.wm_size), quality:info?.wm_size===0?0:2},
+    {url:info?.play, bytes:Number(info?.size), quality:2},
+    {url:info?.hdplay, bytes:Number(info?.hd_size), quality:3},
+  ].filter(v=>v.url)).map(v=>v.url)
   let reason = 'No usable TikTok video file was found. Try the full post link.'
   for (const raw of new Set(list)) {
     signal?.throwIfAborted()
@@ -278,4 +282,13 @@ export async function tikTokFile(
     reason = 'TikTok returned no usable video. Retry to refresh the file links.'
   }
   throw new Error(reason)
+}
+
+// Size is in bytes. Keep each source's original quality order for ties.
+export function bySize<T extends {bytes:number;quality:number}>(variants:T[]) {
+  const target=120_000_000
+  const known=(v:T)=>Number.isFinite(v.bytes)&&v.bytes>0
+  const group=(v:T)=>!known(v)?2:v.bytes<=target?0:1
+  return [...variants].sort((a,b)=>group(a)-group(b) ||
+    (group(a)===1 ? a.bytes-b.bytes : 0) || b.quality-a.quality)
 }

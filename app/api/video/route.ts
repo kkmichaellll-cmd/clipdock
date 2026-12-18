@@ -1,5 +1,5 @@
 import { youtubeID, facebookLink, facebookFile, youtubeFile } from '../../../lib/platforms.ts'
-import { tikTokFile, httpLink, kind, matches, cdns, families } from '../../../lib/clips.ts'
+import { bySize, tikTokFile, httpLink, kind, matches, cdns, families } from '../../../lib/clips.ts'
 
 const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }
 class Notice extends Error {}
@@ -79,12 +79,13 @@ async function resolvePost(u: URL, platform: string, thirdParty: boolean) {
     const clip =
       article.mediaDetails?.[index]?.video_info ||
       (!index && article.mediaDetails?.find((v: any) => v.video_info)?.video_info)
-    const video = clip?.variants
-      ?.filter((v: any) => v.content_type === 'video/mp4')
-      .sort((a: any, b: any) => b.bitrate - a.bitrate)[0]?.url
-    return (
-      video || (!index && article.video?.variants?.filter((v: any) => v.type === 'video/mp4').at(-1)?.src)
-    )
+    const candidates = clip?.variants || (!index && article.video?.variants) || []
+    const duration = Number(clip?.duration_millis || article.video?.durationMs)
+    return bySize(candidates.filter((v:any)=>(v.content_type||v.type)==='video/mp4')
+      .map((v:any, i:number)=>({
+        url:v.url||v.src, quality:Number(v.bitrate)||i,
+        bytes:Number(v.filesize || v.size) || Number(v.bitrate)*duration/8000
+      }))).at(0)?.url
   }
   if (platform === 'TikTok') {
     if (
@@ -118,7 +119,9 @@ async function resolvePost(u: URL, platform: string, thirdParty: boolean) {
     const id = path.match(/\/(\d{5,})(?:\/|$)/)?.[1]
     if (!id) throw new Notice(unavailable)
     const result = await data('https://player.vimeo.com/video/' + id + '/config', 'player.vimeo.com')
-    return result.request?.files?.progressive?.sort((a: any, b: any) => b.height - a.height)?.[0]?.url
+    return bySize((result.request?.files?.progressive||[]).map((v:any)=>({
+      url:v.url,quality:Number(v.height)||0,bytes:Number(v.filesize||v.size)
+    }))).at(0)?.url
   }
   if (platform === 'Reddit') {
     const id = path.match(/\/comments\/([a-z\d]+)/i)?.[1] || (u.hostname === 'redd.it' ? path.slice(1) : '')

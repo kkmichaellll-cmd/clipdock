@@ -22,7 +22,7 @@ Keep the browser tab open while preparing files. A batch can hold up to 450 MB. 
 ## Platform limits
 
 - Facebook public videos, watch links, Reels and share links are handled by the media server. If a share link fails, try the full video permalink. A silent original will remain silent.
-- YouTube watch links, Shorts, embeds and youtu.be links are normalized to a single video. The server uses yt-dlp, Node.js and FFmpeg, preferring H.264 video up to 1080p and M4A audio. Separate tracks are merged into an MP4. Playback and download availability can differ.
+- YouTube watch links, Shorts, embeds and youtu.be links are normalized to a single video. The server uses yt-dlp, Node.js and FFmpeg, choosing MP4 video and compatible audio using the 120 MB preference. Separate tracks are merged into an MP4. Playback and download availability can differ.
 - Some cloud networks receive a YouTube 403 or a sign-in prompt even for public videos. Live testing during packaging succeeded for a Facebook video and a Reel. YouTube denied media transfer on the test network, so successful YouTube delivery remains unverified. Check on your deployment. ClipDock does not request account cookies, bypass access controls or download protected streams.
 - X and TikTok retain their existing optional browser fallbacks. Settings lets you disable TikWM for TikTok and FxTwitter for X. Instagram, Pinterest, Reddit, Vimeo and direct video support depends on accessible source files. Reddit may return silent video.
 - Only download media you own or have permission to save under the source platform's rules.
@@ -86,3 +86,19 @@ For an existing deployment keep the existing server and routing configuration.
 Build with npm ci and npm run build. Serve the complete dist directory, including
 assets/*.wasm with application/wasm. A custom CSP must allow same-origin workers
 and WebAssembly. The included Node server handles this automatically.
+
+## News and other websites
+
+Paste a public BBC, CNN or Al Jazeera article or individual video link. ClipDock tries one video per page using the publisher extractor. For multiple videos, use a specific video permalink. Live broadcasts, protected content, restricted regions and pages requiring login can fail.
+
+For unlisted sites, paste HTTPS links and enable **Check other webpages**. This is off initially so reference links are not sent to the server automatically. Review the queue before downloading. The server reads up to 3 MiB of static HTML and checks up to four video candidates for one accessible MP4. It recognizes video/source elements, Open Graph video metadata, Twitter player streams and VideoObject contentUrl. It does not execute page scripts, open arbitrary iframes or sign in. Only public IPv4 HTTPS destinations on port 443 are permitted in this mode. Python 3 is already installed in the Docker image.
+
+Use one linked time range per clip and leave auto-trimming enabled. The duration summary counts requested ranges before download. Full videos are timed when their metadata becomes available. Only use videos you are authorized to save.
+
+To run the extra webpage tests, use `python3 tests/webpage_test.py`. The normal build and Node tests remain unchanged.
+
+## Automatic quality
+
+The target is 120,000,000 bytes per source video before trimming. The server uses server/quality.py for YouTube, Facebook and supported news publishers. It considers combined audio and video sizes, using reported sizes or estimates. If every known option is above target, the smallest known option wins. When no sizes are available, the server prefers low bitrate. X, TikTok and Vimeo use available variant metadata. Direct files and pages offering just one file keep their original quality. Final sizes may vary with estimates, merging and trimming. The existing 450 MB safety limits remain in effect.
+
+Run python3 tests/quality_test.py to check the selection rules. The included Docker image already installs the Python dependencies. No additional environment variables are necessary.

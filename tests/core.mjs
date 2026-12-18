@@ -163,8 +163,16 @@ console.log('YouTube source matching, local media and cancellation passed.')
 
 try {
   globalThis.fetch=async (url,options)=>{
-    assert.equal(JSON.parse(options.body).compact,true)
+    assert.equal(JSON.parse(options.body).compact,undefined)
     return new Response('0000ftypisom0000000000000000',{headers:{'content-type':'video/mp4'}})
   }
-  await retrieve(pair[0],'Test',true,new AbortController().signal,()=>{},1024,true,true)
+  await retrieve(pair[0],'Test',true,new AbortController().signal,()=>{},1024,true)
 } finally {globalThis.fetch=originalFetch}
+const {bySize}=await import('../lib/clips.ts')
+const choices=[250,145,95,60].map((mb,i)=>({bytes:mb*1000000,quality:[1080,720,480,360][i]}))
+assert.equal(bySize(choices)[0].quality,480)
+assert.equal(bySize(choices.slice(0,2))[0].quality,720)
+assert.equal(bySize([...choices,{bytes:120000000,quality:1080}])[0].quality,1080)
+requested.length=0
+await tikTokFile({wmplay,play,wm_size:245000000,size:130000000},videos)
+assert.deepEqual(requested,[play])

@@ -81,9 +81,9 @@ export function explain(log, site) {
     if (/javascript runtime|challenge solving failed/i.test(log))
       return '[YT-JS] The downloader could not complete YouTube JavaScript processing.'
     if (/no space left|ENOSPC|disk quota|disk space/i.test(reason))
-      return '[YT-SPACE] The server ran out of temporary storage. Try Smaller YouTube files.'
+      return '[YT-SPACE] The server ran out of temporary storage. Retry later or use a local video.'
     if (/postprocessing|conversion failed|error merging|unable to merge/i.test(reason))
-      return '[YT-MERGE] The server could not merge audio and video. Try Smaller YouTube files.'
+      return '[YT-MERGE] The server could not merge audio and video. Retry later or use a local video.'
     if (/timed out|timeout|connection reset|incomplete read/i.test(reason))
       return '[YT-NET] Transfer interrupted. Try a smaller file or retry later.'
     log=reason
@@ -108,14 +108,9 @@ export function explain(log, site) {
   return 'Could not download a public MP4 from ' + site + '. Check the link and try again.'
 }
 
-export function argumentsFor(site, url, compact=false) {
-  const format =
-    site === 'YouTube'
-      ? compact
-        ? 'b[ext=mp4][height<=720]/bv[height<=720][vcodec^=avc1][ext=mp4]+ba[ext=m4a]'
-        : 'bv[height<=1080][vcodec^=avc1][ext=mp4]+ba[ext=m4a]/b[ext=mp4][height<=1080]/b[ext=mp4]'
-      : 'b[ext=mp4]/bv[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[ext=mp4]'
+export function argumentsFor(site, url) {
   return [
+    fileURLToPath(new URL('./quality.py', import.meta.url)),
     '--ignore-config',
     '--no-plugin-dirs',
     '--compat-options',
@@ -141,8 +136,6 @@ export function argumentsFor(site, url, compact=false) {
     '25',
     '--js-runtimes',
     'node',
-    '--format',
-    format,
     '--merge-output-format',
     'mp4',
     '--output',
@@ -194,7 +187,7 @@ function processIn(command, args, cwd, signal, site) {
 }
 
 let active = 0
-export async function download(raw, clientSignal, res, generic=false, compact=false) {
+export async function download(raw, clientSignal, res, generic=false) {
   if (active >= 2) throw new Problem('Two downloads are running. Retry when one finishes.', 429)
   active++
   let folder
@@ -204,7 +197,7 @@ export async function download(raw, clientSignal, res, generic=false, compact=fa
     folder = await mkdtemp(join(tmpdir(), 'clipdock-'))
     const log = site==='Webpage'
       ? await processIn('python3',['-I',fileURLToPath(new URL('./webpage.py',import.meta.url)),url],folder,signal,site)
-      : await processIn('yt-dlp', argumentsFor(site, url, compact), folder, signal, site)
+      : await processIn('python3', argumentsFor(site, url), folder, signal, site)
     const file = join(folder, 'media.mp4')
     const info = await stat(file).catch(() => null)
     if (!info?.isFile() || !info.size) throw new Problem(explain(log, site))
