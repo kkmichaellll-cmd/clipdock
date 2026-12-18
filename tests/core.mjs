@@ -160,3 +160,11 @@ const waitingForVideo=pause(6000,stop.signal)
 stop.abort()
 await assert.rejects(waitingForVideo)
 console.log('YouTube source matching, local media and cancellation passed.')
+
+try {
+  globalThis.fetch=async (url,options)=>{
+    assert.equal(JSON.parse(options.body).compact,true)
+    return new Response('0000ftypisom0000000000000000',{headers:{'content-type':'video/mp4'}})
+  }
+  await retrieve(pair[0],'Test',true,new AbortController().signal,()=>{},1024,true,true)
+} finally {globalThis.fetch=originalFetch}

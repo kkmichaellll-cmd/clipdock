@@ -63,6 +63,7 @@ export default function Page() {
   const [value, setValue] = useState(empty),
     [hasText, setHasText] = useState(false)
   const [includePages,setIncludePages]=useState(false)
+  const [compact,setCompact]=useState(false)
   const [autoTrim,setAutoTrim]=useState(true)
   const [fx, setFx] = useState(true)
   const [named, setNamed] = useState(true),
@@ -252,7 +253,7 @@ export default function Page() {
             }
           }
           try {
-            source=await retrieve(item,name,third,controller.signal,report,item.cut?450*1048576:left,fx)
+            source=await retrieve(item,name,third,controller.signal,report,item.cut?450*1048576:left,fx,compact)
           } finally {
             if(item.platform==='YouTube') nextYouTube.current=Date.now()+6000
           }
@@ -281,7 +282,7 @@ export default function Page() {
             : 'Unable to load this file. The host may block downloads.'
         const challenge=item.platform==='YouTube' && /^\[YT-(CHECK|RATE|AUTH|403)\]/.test(message)
         if(challenge) blocked.set(sourceKey(item),message)
-        update(id, controller.signal.aborted ? {} : { error: message, recover:challenge||!!local })
+        update(id, controller.signal.aborted ? {} : { error: message, recover:item.platform==='YouTube'||!!local })
       }
     }
     setBusy(false)
@@ -482,6 +483,13 @@ export default function Page() {
           </div>
           {items.some(i=>newsSites.includes(i.platform)||i.platform==='Webpage') &&
             <p className="disclose">ClipDock looks for one video per page. If a page has several videos, paste the specific video link for the clip you want.</p>}
+          {items.some(i=>i.platform==='YouTube') && <div className="trimControls">
+            <div className="label">
+              <Switch title="Smaller YouTube files" disabled={busy} value={compact} change={setCompact}/>
+              <span>Smaller YouTube files</span>
+            </div>
+            <p>For long videos or failed downloads, enable this before retrying. Prefers a single MP4 with audio, up to 720p. Resolution may be lower. Ready clips are kept.</p>
+          </div>}
           {isTik && (
             <p className="disclose">
               {third

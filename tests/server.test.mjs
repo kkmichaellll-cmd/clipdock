@@ -92,3 +92,13 @@ test('News publisher dispatch and opt-in webpage processing',async()=>{
   assert.equal((await normalize('https://example.org/article',signal,true)).site,'Webpage')
   await assert.rejects(normalize('https://127.0.0.1/test',signal,true))
 })
+
+test('Smaller YouTube files prefer one MP4 and keep other publishers unchanged',()=>{
+  const url='https://www.youtube.com/watch?v=1-DnHc8xszo'
+  const smaller=argumentsFor('YouTube',url,true)
+  assert.ok(smaller[smaller.indexOf('--format')+1].startsWith('b[ext=mp4][height<=720]/'))
+  assert.ok(argumentsFor('YouTube',url).some(v=>v.includes('1080')))
+  assert.deepEqual(argumentsFor('BBC',url,true),argumentsFor('BBC',url))
+  assert.match(explain('ERROR: No space left on device','YouTube'),/YT-SPACE/)
+  assert.match(explain('ERROR: Postprocessing: conversion failed','YouTube'),/YT-MERGE/)
+})

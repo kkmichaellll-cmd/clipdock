@@ -11,9 +11,9 @@ export function crc32(data: Uint8Array, crc = -1) {
   return crc
 }
 class Denied extends Error {}
-export async function retrieve(item:Item,name:string,thirdParty:boolean,signal:AbortSignal,report:(s:string)=>void,limit:number,allowFx=true):Promise<Media>{
+export async function retrieve(item:Item,name:string,thirdParty:boolean,signal:AbortSignal,report:(s:string)=>void,limit:number,allowFx=true,compact=false):Promise<Media>{
   try {
-    return await attempt(item,name,thirdParty,signal,report,limit,allowFx)
+    return await attempt(item,name,thirdParty,signal,report,limit,allowFx,false,compact)
   } catch(err) {
     if (signal.aborted || item.platform!=='TikTok' || !thirdParty || err instanceof Denied ||
         /limit|photo post|sign.in|login|denied|busy|refused|private|verification/i.test(String(err))) throw err
@@ -33,6 +33,7 @@ async function attempt(
   limit: number,
   allowFx = true,
   refresh = false,
+  compact = false,
 ): Promise<Media> {
   const u = new URL(item.url)
   if (u.protocol !== 'https:') throw Error('Use a secure HTTPS link.')
@@ -51,7 +52,7 @@ async function attempt(
       r = await fetch('/api/video', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: item.url, thirdParty, refresh, ...(item.platform==='Webpage'?{webpage:true}:{}) }),
+        body: JSON.stringify({ url: item.url, thirdParty, refresh, ...(compact && item.platform==='YouTube'?{compact:true}:{}), ...(item.platform==='Webpage'?{webpage:true}:{}) }),
         signal,
       })
     } catch {}

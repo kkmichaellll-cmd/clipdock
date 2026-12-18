@@ -71,7 +71,7 @@ export function server() {
         const generic = data.webpage === true && webPage(u)
         if (generic || ['YouTube', 'Facebook', ...newsSites].includes(kind(u))) {
           try {
-            return await download(data.url, ctrl.signal, res, generic)
+            return await download(data.url, ctrl.signal, res, generic, data.compact===true)
           } catch (err) {
             if (
               kind(u) !== 'Facebook' ||
